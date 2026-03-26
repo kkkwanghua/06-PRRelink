@@ -1,4 +1,4 @@
-# PRRelink v1.1.1
+# PRRelink v1.1.2
 
 `PRRelink` 是一个用于 Adobe Premiere `.prproj` 工程文件处理的本地桌面工具。
 
@@ -50,5 +50,5 @@ cd /Users/admin/Documents/MRH/CodeBuddyCN/06-PRRelink
 打包完成后会生成：
 
 ```text
-dist/PRRelink-v1.1.1.app
+dist/PRRelink-v1.1.2.app
 ```

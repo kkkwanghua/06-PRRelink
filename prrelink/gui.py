@@ -196,12 +196,12 @@ class PRRelinkApp(ttk.Frame):
 
     def _build_ui(self) -> None:
         top = ttk.LabelFrame(self, text="工程文件", padding=12)
-        top.pack(fill="both", expand=False)
+        top.pack(fill="x", expand=False)
 
         list_frame = ttk.Frame(top)
         list_frame.pack(fill="both", expand=True)
 
-        self.file_list = tk.Listbox(list_frame, height=8, selectmode=tk.EXTENDED)
+        self.file_list = tk.Listbox(list_frame, height=4, selectmode=tk.EXTENDED)
         self.file_list.pack(side="left", fill="both", expand=True)
 
         scrollbar = ttk.Scrollbar(list_frame, orient="vertical", command=self.file_list.yview)
@@ -290,11 +290,6 @@ class PRRelinkApp(ttk.Frame):
         )
         note.pack(anchor="w", pady=(10, 0))
 
-        progress_frame = ttk.LabelFrame(self, text="执行进度", padding=12)
-        progress_frame.pack(fill="x", pady=(12, 0))
-        ttk.Label(progress_frame, textvariable=self.status_var).pack(anchor="w")
-        ttk.Progressbar(progress_frame, variable=self.progress_var, maximum=100).pack(fill="x", pady=(10, 0))
-
         action_frame = ttk.Frame(self, padding=(0, 12, 0, 12))
         action_frame.pack(fill="x")
         self.run_button = ttk.Button(action_frame, textvariable=self.run_button_text, command=self.toggle_run_stop)
@@ -303,6 +298,10 @@ class PRRelinkApp(ttk.Frame):
 
         report_frame = ttk.LabelFrame(self, text="日志 / 报告", padding=12)
         report_frame.pack(fill="both", expand=True)
+        report_status = ttk.Frame(report_frame)
+        report_status.pack(fill="x", pady=(0, 10))
+        ttk.Label(report_status, textvariable=self.status_var).pack(anchor="w")
+        ttk.Progressbar(report_status, variable=self.progress_var, maximum=100).pack(fill="x", pady=(8, 0))
         self.output = ScrolledText(report_frame, wrap="word", font=("Menlo", 12))
         self.output.pack(fill="both", expand=True)
         self._update_path_mode_ui()
