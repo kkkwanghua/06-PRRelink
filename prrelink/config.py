@@ -15,6 +15,15 @@ def default_config() -> dict:
     return copy.deepcopy(DEFAULT_CONFIG)
 
 
+def _normalize_mapping(item: dict) -> dict:
+    return {
+        "name": str(item.get("name", "")).strip(),
+        "mac_root": str(item.get("mac_root", "")).strip(),
+        "windows_unc_root": str(item.get("windows_unc_root", "")).strip(),
+        "windows_drive_root": str(item.get("windows_drive_root", "")).strip(),
+    }
+
+
 def _merge_defaults(loaded: dict) -> dict:
     merged = default_config()
     if not isinstance(loaded, dict):
@@ -26,20 +35,34 @@ def _merge_defaults(loaded: dict) -> dict:
 
     mappings = loaded.get("root_mappings")
     if isinstance(mappings, list):
-        normalized = []
+        default_mappings = [_normalize_mapping(item) for item in merged.get("root_mappings", [])]
+        merged_by_name = {
+            item["name"]: copy.deepcopy(item)
+            for item in default_mappings
+            if item.get("name")
+        }
+        custom_mappings = []
         for item in mappings:
             if not isinstance(item, dict):
                 continue
-            normalized.append(
-                {
-                    "name": str(item.get("name", "")).strip(),
-                    "mac_root": str(item.get("mac_root", "")).strip(),
-                    "windows_unc_root": str(item.get("windows_unc_root", "")).strip(),
-                    "windows_drive_root": str(item.get("windows_drive_root", "")).strip(),
-                }
-            )
-        if normalized:
-            merged["root_mappings"] = normalized
+            normalized = _normalize_mapping(item)
+            name = normalized.get("name")
+            if name and name in merged_by_name:
+                merged_item = copy.deepcopy(merged_by_name[name])
+                for field in ("mac_root", "windows_unc_root", "windows_drive_root"):
+                    if normalized[field]:
+                        merged_item[field] = normalized[field]
+                merged_by_name[name] = merged_item
+                continue
+            if any(normalized.values()):
+                custom_mappings.append(normalized)
+
+        merged["root_mappings"] = []
+        for item in default_mappings:
+            name = item.get("name")
+            if name and name in merged_by_name:
+                merged["root_mappings"].append(merged_by_name[name])
+        merged["root_mappings"].extend(custom_mappings)
     return merged
 
 
