@@ -211,7 +211,7 @@ class PRRelinkApp(ttk.Frame):
         platform_row = ttk.Frame(ops)
         platform_row.pack(fill="x")
         ttk.Label(platform_row, text="平台切换").pack(side="left")
-        platform_values = [f"{PLATFORM_OPTIONS[key]} ({key})" for key in PLATFORM_OPTIONS]
+        platform_values = [PLATFORM_OPTIONS[key] for key in PLATFORM_OPTIONS]
         self.platform_combo = ttk.Combobox(platform_row, state="readonly", values=platform_values, width=28)
         self.platform_combo.pack(side="left", padx=(12, 0))
         self.platform_combo.current(0)
@@ -220,7 +220,7 @@ class PRRelinkApp(ttk.Frame):
         version_row = ttk.Frame(ops)
         version_row.pack(fill="x", pady=(10, 0))
         ttk.Label(version_row, text="修改版本").pack(side="left")
-        self.version_values = ["不降级 (none)"] + [f"{target} ({target})" for target in get_supported_downgrade_targets()]
+        self.version_values = ["不降级"] + list(get_supported_downgrade_targets())
         self.version_combo = ttk.Combobox(version_row, state="readonly", values=self.version_values, width=28)
         self.version_combo.pack(side="left", padx=(12, 0))
         self.version_combo.current(0)
@@ -319,16 +319,16 @@ class PRRelinkApp(ttk.Frame):
     def on_platform_changed(self, _event=None) -> None:
         selected = self.platform_combo.get()
         for key, label in PLATFORM_OPTIONS.items():
-            if selected == f"{label} ({key})":
+            if selected == label:
                 self.platform_target.set(key)
                 return
 
     def on_version_changed(self, _event=None) -> None:
         selected = self.version_combo.get()
-        if selected == "不降级 (none)":
+        if selected == "不降级":
             self.version_target.set("none")
             return
-        self.version_target.set(selected.split("(", 1)[1].rstrip(")"))
+        self.version_target.set(selected)
 
     def get_selected_files(self) -> list[Path]:
         if not self.file_paths:
