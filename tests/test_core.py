@@ -11,6 +11,8 @@ from prrelink.core import (
     discover_repath_candidates,
     downgrade_project,
     manual_repath_project,
+    RepathCandidate,
+    preview_manual_repath_candidates,
     read_prproj_xml,
     relink_project,
 )
@@ -275,6 +277,24 @@ class CoreTests(unittest.TestCase):
         self.assertIn("/Volumes/R02/超燃青春的合唱/代理/A001.MOV", xml)
         self.assertIn("/Volumes/R02", report.unmatched_roots)
         self.assertTrue(report.warnings)
+
+    def test_preview_manual_repath_candidates_shows_before_after_pairs(self) -> None:
+        candidates = [
+            RepathCandidate(root="/Volumes/养丰人3号工程盘/超燃青春的合唱", count=10, path_style="mac"),
+            RepathCandidate(root="/Volumes/养丰人3号素材盘/超燃青春的合唱", count=20, path_style="mac"),
+            RepathCandidate(root="/Volumes/R02/超燃青春的合唱", count=5, path_style="mac"),
+        ]
+        previews = preview_manual_repath_candidates(
+            candidates,
+            "/Volumes/yfr工程盘/超燃青春的合唱",
+            REAL_MAPPING_CONFIG,
+        )
+        self.assertEqual(previews[0].target_root, "/Volumes/yfr工程盘/超燃青春的合唱")
+        self.assertEqual(previews[0].status, "将修改")
+        self.assertEqual(previews[1].target_root, "/Volumes/yfr素材盘/超燃青春的合唱")
+        self.assertEqual(previews[1].status, "将修改")
+        self.assertEqual(previews[2].target_root, "/Volumes/R02/超燃青春的合唱")
+        self.assertEqual(previews[2].status, "保持不变")
 
 
 if __name__ == "__main__":

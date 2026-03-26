@@ -103,6 +103,16 @@ class RepathCandidate:
     path_style: str
 
 
+@dataclass
+class RepathPreview:
+    source_root: str
+    target_root: str
+    count: int
+    path_style: str
+    status: str
+    safe_to_apply: bool
+
+
 def get_supported_downgrade_targets() -> list[str]:
     return list(DOWNGRADE_RULES.keys())
 
@@ -311,6 +321,43 @@ def discover_repath_candidates(
         RepathCandidate(root=root, count=count, path_style=styles[root])
         for root, count in sorted(counter.items(), key=lambda item: (-item[1], item[0]))
     ]
+
+
+def preview_manual_repath_candidates(
+    candidates: list[RepathCandidate],
+    target_root: str,
+    config: dict | None = None,
+) -> list[RepathPreview]:
+    normalized_target_root = normalize_path(target_root)
+    mappings = build_mappings(config or {"root_mappings": []})
+    use_safe_mapping = bool(mappings) and len(candidates) > 1
+    previews: list[RepathPreview] = []
+
+    for candidate in candidates:
+        resolved_target = normalized_target_root
+        safe_to_apply = True
+        status = "将修改"
+        if use_safe_mapping:
+            resolved_target, _skipped_root = _resolve_manual_target_root(
+                candidate.root,
+                normalized_target_root,
+                mappings,
+            )
+            if not resolved_target:
+                resolved_target = candidate.root
+                safe_to_apply = False
+                status = "保持不变"
+        previews.append(
+            RepathPreview(
+                source_root=candidate.root,
+                target_root=resolved_target,
+                count=candidate.count,
+                path_style=candidate.path_style,
+                status=status,
+                safe_to_apply=safe_to_apply,
+            )
+        )
+    return previews
 
 
 def read_prproj_xml(path: str | Path) -> str:
