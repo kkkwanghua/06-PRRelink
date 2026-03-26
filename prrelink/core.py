@@ -122,6 +122,10 @@ def normalize_windows_root(root: str) -> str:
     root = root.strip().replace("/", "\\")
     if not root:
         return ""
+    if root.startswith("\\\\?\\UNC\\"):
+        root = "\\\\" + root[8:]
+    elif root.startswith("\\\\?\\") and len(root) > 4:
+        root = root[4:]
     if root.startswith("\\\\"):
         root = "\\\\" + re.sub(r"\\+", r"\\", root[2:])
     else:
@@ -163,6 +167,10 @@ def path_style(value: str) -> str:
 
 def detect_root(path_value: str) -> str:
     value = path_value.strip()
+    if value.startswith("\\\\?\\UNC\\"):
+        value = "\\\\" + value[8:]
+    elif value.startswith("\\\\?\\") and len(value) > 4:
+        value = value[4:]
     mac_match = MAC_ROOT_RE.match(value)
     if mac_match:
         return f"/Volumes/{mac_match.group(1)}"
@@ -365,6 +373,71 @@ def build_mappings(config: dict) -> list[RootMapping]:
     return [RootMapping.from_dict(item) for item in config.get("root_mappings", [])]
 
 
+def _mapping_root_for_style(mapping: RootMapping, style: str) -> str:
+    if style == "mac":
+        return mapping.mac_root
+    if style == "unc":
+        return mapping.windows_unc_root or mapping.windows_drive_root
+    if style == "drive":
+        return mapping.windows_drive_root or mapping.windows_unc_root
+    return ""
+
+
+def _mapping_name_parts(name: str) -> tuple[str, str]:
+    for suffix in ("工程盘", "素材盘", "音乐音效"):
+        if name.endswith(suffix):
+            return name[: -len(suffix)], suffix
+    return "", name
+
+
+def _find_mapping_by_storage_root(storage_root: str, mappings: list[RootMapping]) -> RootMapping | None:
+    normalized_storage_root = normalize_path(storage_root)
+    for mapping in mappings:
+        for root in mapping.all_roots():
+            if normalize_path(root) == normalized_storage_root:
+                return mapping
+    return None
+
+
+def _resolve_manual_target_root(
+    source_root: str,
+    target_root: str,
+    mappings: list[RootMapping],
+) -> tuple[str | None, str | None]:
+    normalized_target_root = normalize_path(target_root)
+    target_style = path_style(normalized_target_root)
+    target_storage_root = detect_root(normalized_target_root)
+    target_relative_parts = _extract_relative_parts(normalized_target_root, target_storage_root)
+    if target_relative_parts is None:
+        target_relative_parts = []
+
+    normalized_source_root = normalize_path(source_root)
+    source_storage_root = detect_root(normalized_source_root)
+    if normalize_path(source_storage_root) == normalize_path(target_storage_root):
+        return normalized_target_root, None
+
+    source_mapping = _find_mapping_by_storage_root(source_storage_root, mappings)
+    target_mapping = _find_mapping_by_storage_root(target_storage_root, mappings)
+    if not source_mapping or not target_mapping:
+        return None, source_storage_root
+
+    target_family, _target_role = _mapping_name_parts(target_mapping.name)
+    _source_family, source_role = _mapping_name_parts(source_mapping.name)
+    if not target_family or not source_role:
+        return None, source_storage_root
+
+    counterpart_name = f"{target_family}{source_role}"
+    counterpart_mapping = next((item for item in mappings if item.name == counterpart_name), None)
+    if counterpart_mapping is None:
+        return None, source_storage_root
+
+    counterpart_storage_root = _mapping_root_for_style(counterpart_mapping, target_style)
+    if not counterpart_storage_root:
+        return None, source_storage_root
+
+    return _build_target_path(counterpart_storage_root, target_relative_parts), None
+
+
 def replace_text_nodes(
     xml_text: str,
     replace_value: Callable[[str], tuple[str, str | None, str | None]],
@@ -561,6 +634,7 @@ def manual_repath_project(
     source_path: str | Path,
     source_root: str | list[str],
     target_root: str,
+    config: dict | None = None,
     output_path: str | Path | None = None,
     progress_callback: Callable[[dict], None] | None = None,
     should_cancel: Callable[[], bool] | None = None,
@@ -577,16 +651,36 @@ def manual_repath_project(
         raise ValueError(f"Unsupported target root: {target_root}")
 
     xml_text = read_prproj_xml(source_path)
+    mappings = build_mappings(config or {"root_mappings": []})
+    resolved_target_roots: dict[str, str] = {}
+    skipped_source_roots: list[str] = []
+    use_safe_mapping = bool(mappings) and len(normalized_source_roots) > 1
+    for normalized_source_root in normalized_source_roots:
+        if not use_safe_mapping:
+            resolved_target_roots[normalized_source_root] = normalized_target_root
+            continue
+        resolved_target, skipped_root = _resolve_manual_target_root(
+            normalized_source_root,
+            normalized_target_root,
+            mappings,
+        )
+        if resolved_target:
+            resolved_target_roots[normalized_source_root] = resolved_target
+        else:
+            skipped_source_roots.append(skipped_root or normalized_source_root)
 
     def transform(value: str) -> tuple[str, str | None, str | None]:
         for normalized_source_root in normalized_source_roots:
             relative_parts = _extract_relative_parts(value, normalized_source_root)
             if relative_parts is None:
                 continue
-            rebuilt = _build_target_path(normalized_target_root, relative_parts)
+            target_for_source = resolved_target_roots.get(normalized_source_root)
+            if not target_for_source:
+                return value, None, detect_root(value)
+            rebuilt = _build_target_path(target_for_source, relative_parts)
             if rebuilt == value:
                 return value, None, None
-            return rebuilt, f"{normalized_source_root} -> {normalized_target_root}", None
+            return rebuilt, f"{normalized_source_root} -> {target_for_source}", None
         return value, None, None
 
     updated_xml, changed, unchanged, rewritten, unmatched = replace_text_nodes(
@@ -605,6 +699,10 @@ def manual_repath_project(
     warnings = []
     if not changed:
         warnings.append("No path values matched the selected source project root.")
+    if skipped_source_roots:
+        warnings.append("Some selected source roots could not be safely mapped and were left unchanged.")
+        for root in skipped_source_roots:
+            unmatched[root] += 1
 
     return OperationReport(
         source_path=str(source_path),

@@ -40,6 +40,16 @@ MANUAL_XML = """<?xml version="1.0" encoding="UTF-8" ?>
 </PremiereData>
 """
 
+MANUAL_MULTI_ROOT_XML = """<?xml version="1.0" encoding="UTF-8" ?>
+<PremiereData Version="3">
+  <Project ObjectID="1" ClassID="62ad66dd-0dcd-42da-a660-6d8fbde94876" Version="39">
+    <ProjectPath>/Volumes/养丰人3号工程盘/超燃青春的合唱/02_剪辑目录/工程.prproj</ProjectPath>
+    <MediaPath>/Volumes/养丰人3号素材盘/超燃青春的合唱/01_Data/A001.MXF</MediaPath>
+    <ProxyPath>/Volumes/R02/超燃青春的合唱/代理/A001.MOV</ProxyPath>
+  </Project>
+</PremiereData>
+"""
+
 
 CONFIG = {
     "preferred_windows_style": "unc",
@@ -61,6 +71,42 @@ CONFIG = {
             "mac_root": "/Volumes/R02",
             "windows_unc_root": "\\\\100.16.3.249\\R02",
             "windows_drive_root": "R:\\",
+        },
+    ],
+}
+
+REAL_MAPPING_CONFIG = {
+    "preferred_windows_style": "drive",
+    "root_mappings": [
+        {
+            "name": "养丰人3号工程盘",
+            "mac_root": "/Volumes/养丰人3号工程盘",
+            "windows_unc_root": "\\\\100.16.3.249\\养丰人3号工程盘",
+            "windows_drive_root": "T:\\",
+        },
+        {
+            "name": "养丰人3号素材盘",
+            "mac_root": "/Volumes/养丰人3号素材盘",
+            "windows_unc_root": "\\\\100.16.3.249\\养丰人3号素材盘",
+            "windows_drive_root": "U:\\",
+        },
+        {
+            "name": "R02",
+            "mac_root": "/Volumes/R02",
+            "windows_unc_root": "",
+            "windows_drive_root": "",
+        },
+        {
+            "name": "yfr工程盘",
+            "mac_root": "/Volumes/yfr工程盘",
+            "windows_unc_root": "\\\\172.16.177.31\\yfr工程盘",
+            "windows_drive_root": "W:\\",
+        },
+        {
+            "name": "yfr素材盘",
+            "mac_root": "/Volumes/yfr素材盘",
+            "windows_unc_root": "\\\\172.16.177.31\\yfr素材盘",
+            "windows_drive_root": "X:\\",
         },
     ],
 }
@@ -207,6 +253,28 @@ class CoreTests(unittest.TestCase):
         self.assertIn(r"\\new-server\Archive\超燃青春的合唱\剪辑\主工程.prproj", xml)
         self.assertIn(r"\\new-server\Archive\超燃青春的合唱\素材\A001.mov", xml)
         self.assertIn(r"\\new-server\Archive\超燃青春的合唱\剪辑\主工程.prproj</WindowsPath>", xml)
+
+    def test_manual_repath_project_preserves_matching_storage_roles(self) -> None:
+        project_path = self.create_project("manual_multi.prproj", MANUAL_MULTI_ROOT_XML)
+        output = build_output_path(project_path, "ManualRelink")
+        report = manual_repath_project(
+            project_path,
+            source_root=[
+                "/Volumes/养丰人3号工程盘/超燃青春的合唱",
+                "/Volumes/养丰人3号素材盘/超燃青春的合唱",
+                "/Volumes/R02/超燃青春的合唱",
+            ],
+            target_root="/Volumes/yfr工程盘/超燃青春的合唱",
+            config=REAL_MAPPING_CONFIG,
+            output_path=output,
+        )
+        xml = read_prproj_xml(output)
+        self.assertEqual(report.changed_paths, 2)
+        self.assertIn("/Volumes/yfr工程盘/超燃青春的合唱/02_剪辑目录/工程.prproj", xml)
+        self.assertIn("/Volumes/yfr素材盘/超燃青春的合唱/01_Data/A001.MXF", xml)
+        self.assertIn("/Volumes/R02/超燃青春的合唱/代理/A001.MOV", xml)
+        self.assertIn("/Volumes/R02", report.unmatched_roots)
+        self.assertTrue(report.warnings)
 
 
 if __name__ == "__main__":

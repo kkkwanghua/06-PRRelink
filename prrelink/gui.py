@@ -845,6 +845,7 @@ class PRRelinkApp(ttk.Frame):
                             current_path,
                             source_root=manual_source_roots,
                             target_root=manual_target_root,
+                            config=self.config_data,
                             output_path=manual_output,
                             progress_callback=lambda info, idx=file_index, sp=step_index, fp=original_path: self._emit_progress(
                                 file_index=idx,
