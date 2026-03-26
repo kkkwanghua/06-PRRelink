@@ -204,21 +204,23 @@ class CoreTests(unittest.TestCase):
 
     def test_discover_repath_candidates_returns_ranked_candidates(self) -> None:
         project_path = self.create_project("manual.prproj", MANUAL_XML)
-        candidates = discover_repath_candidates(project_path, "/Volumes/新NAS/归档/超燃青春的合唱")
-        self.assertGreaterEqual(len(candidates), 2)
-        self.assertEqual(candidates[0].root, "/Volumes/旧NAS/项目库/超燃青春的合唱")
-        self.assertEqual(candidates[0].count, 1)
-        self.assertEqual(candidates[0].path_style, "mac")
-        self.assertEqual(candidates[1].root, r"\\old-server\Projects\超燃青春的合唱")
-        self.assertEqual(candidates[1].path_style, "unc")
+        candidates = discover_repath_candidates(
+            project_path,
+            media_target_root="/Volumes/新NAS/归档/超燃青春的合唱/01_Data",
+            project_target_root="/Volumes/新NAS/归档/超燃青春的合唱/02_剪辑目录",
+        )
+        roots = {candidate.root for candidate in candidates}
+        self.assertIn("/Volumes/旧NAS/项目库/超燃青春的合唱/01_Data", roots)
+        self.assertIn("/Volumes/旧NAS/项目库/超燃青春的合唱/02_剪辑目录", roots)
+        self.assertIn(r"\\old-server\Projects\超燃青春的合唱\01_Data", roots)
 
-    def test_manual_repath_project_rewrites_only_selected_root_media_paths(self) -> None:
+    def test_manual_repath_project_rewrites_only_selected_root_supported_paths(self) -> None:
         project_path = self.create_project("manual.prproj", MANUAL_XML)
         output = build_output_path(project_path, "ManualRelink")
         report = manual_repath_project(
             project_path,
-            source_root="/Volumes/旧NAS/项目库/超燃青春的合唱",
-            target_root="/Volumes/新NAS/归档/超燃青春的合唱",
+            source_root="/Volumes/旧NAS/项目库/超燃青春的合唱/01_Data",
+            media_target_root="/Volumes/新NAS/归档/超燃青春的合唱/01_Data",
             output_path=output,
         )
         xml = read_prproj_xml(output)
@@ -233,8 +235,8 @@ class CoreTests(unittest.TestCase):
         output = build_output_path(project_path, "ManualRelink")
         report = manual_repath_project(
             project_path,
-            source_root="/Volumes/旧NAS/项目库/超燃青春的合唱",
-            target_root=r"\\new-server\Archive\超燃青春的合唱",
+            source_root="/Volumes/旧NAS/项目库/超燃青春的合唱/01_Data",
+            media_target_root=r"\\new-server\Archive\超燃青春的合唱\01_Data",
             output_path=output,
         )
         xml = read_prproj_xml(output)
@@ -248,10 +250,10 @@ class CoreTests(unittest.TestCase):
         report = manual_repath_project(
             project_path,
             source_root=[
-                "/Volumes/旧NAS/项目库/超燃青春的合唱",
-                r"\\old-server\Projects\超燃青春的合唱",
+                "/Volumes/旧NAS/项目库/超燃青春的合唱/01_Data",
+                r"\\old-server\Projects\超燃青春的合唱\01_Data",
             ],
-            target_root=r"\\new-server\Archive\超燃青春的合唱",
+            media_target_root=r"\\new-server\Archive\超燃青春的合唱\01_Data",
             output_path=output,
         )
         xml = read_prproj_xml(output)
@@ -259,8 +261,8 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(
             report.selected_source_roots,
             [
-                "/Volumes/旧NAS/项目库/超燃青春的合唱",
-                r"\\old-server\Projects\超燃青春的合唱",
+                "/Volumes/旧NAS/项目库/超燃青春的合唱/01_Data",
+                r"\\old-server\Projects\超燃青春的合唱\01_Data",
             ],
         )
         self.assertIn(r"\\new-server\Archive\超燃青春的合唱\01_Data\A001.mov", xml)
@@ -273,17 +275,17 @@ class CoreTests(unittest.TestCase):
         report = manual_repath_project(
             project_path,
             source_root=[
-                "/Volumes/养丰人3号工程盘/超燃青春的合唱",
-                "/Volumes/养丰人3号素材盘/超燃青春的合唱",
-                "/Volumes/R02/超燃青春的合唱",
+                "/Volumes/养丰人3号工程盘/超燃青春的合唱/02_剪辑目录",
+                "/Volumes/养丰人3号素材盘/超燃青春的合唱/01_Data",
             ],
-            target_root="/Volumes/R02/超燃青春的合唱",
+            media_target_root="/Volumes/R02/超燃青春的合唱/01_Data",
+            project_target_root="/Volumes/R02/超燃青春的合唱/02_剪辑目录",
             config=REAL_MAPPING_CONFIG,
             output_path=output,
         )
         xml = read_prproj_xml(output)
-        self.assertEqual(report.changed_paths, 1)
-        self.assertIn("/Volumes/养丰人3号工程盘/超燃青春的合唱/02_剪辑目录/工程.prproj", xml)
+        self.assertEqual(report.changed_paths, 2)
+        self.assertIn("/Volumes/R02/超燃青春的合唱/02_剪辑目录/工程.prproj", xml)
         self.assertIn("/Volumes/R02/超燃青春的合唱/01_Data/A001.MXF", xml)
         self.assertIn("/Volumes/R02/超燃青春的合唱/代理/A001.MOV", xml)
         self.assertFalse(report.unmatched_roots)
@@ -294,10 +296,10 @@ class CoreTests(unittest.TestCase):
         report = manual_repath_project(
             project_path,
             source_root=[
-                "/Volumes/养丰人1号素材盘/超燃青春的合唱",
-                "/Volumes/养丰人3号素材盘/超燃青春的合唱",
+                "/Volumes/养丰人1号素材盘/超燃青春的合唱/01_Data",
+                "/Volumes/养丰人3号素材盘/超燃青春的合唱/01_Data",
             ],
-            target_root="/Volumes/R02/超燃青春的合唱",
+            media_target_root="/Volumes/R02/超燃青春的合唱/01_Data",
             config=REAL_MAPPING_CONFIG,
             output_path=output,
         )
@@ -310,17 +312,18 @@ class CoreTests(unittest.TestCase):
 
     def test_preview_manual_repath_candidates_shows_before_after_pairs(self) -> None:
         candidates = [
-            RepathCandidate(root="/Volumes/养丰人3号工程盘/超燃青春的合唱", count=10, path_style="mac"),
-            RepathCandidate(root="/Volumes/养丰人3号素材盘/超燃青春的合唱", count=20, path_style="mac"),
+            RepathCandidate(root="/Volumes/养丰人3号工程盘/超燃青春的合唱/02_剪辑目录", count=10, path_style="mac"),
+            RepathCandidate(root="/Volumes/养丰人3号素材盘/超燃青春的合唱/01_Data", count=20, path_style="mac"),
         ]
         previews = preview_manual_repath_candidates(
             candidates,
-            "/Volumes/R02/超燃青春的合唱",
+            "/Volumes/R02/超燃青春的合唱/01_Data",
+            "/Volumes/R02/超燃青春的合唱/02_剪辑目录",
             REAL_MAPPING_CONFIG,
         )
-        self.assertEqual(previews[0].target_root, "/Volumes/R02/超燃青春的合唱")
+        self.assertEqual(previews[0].target_root, "/Volumes/R02/超燃青春的合唱/02_剪辑目录")
         self.assertEqual(previews[0].status, "将修改")
-        self.assertEqual(previews[1].target_root, "/Volumes/R02/超燃青春的合唱")
+        self.assertEqual(previews[1].target_root, "/Volumes/R02/超燃青春的合唱/01_Data")
         self.assertEqual(previews[1].status, "将修改")
 
 

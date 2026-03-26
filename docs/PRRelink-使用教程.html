@@ -231,12 +231,16 @@
             <td>选择 <code>不切换</code>、<code>预设切换</code> 或 <code>手动切换</code>。</td>
           </tr>
           <tr>
-            <td>新项目路径</td>
-            <td>仅在手动切换时使用，填写迁移后的新项目文件夹路径。</td>
+            <td>新素材路径</td>
+            <td>仅在手动切换时使用，对应迁移后的 <code>01_Data</code> 目录。</td>
+          </tr>
+          <tr>
+            <td>新工程路径</td>
+            <td>仅在手动切换时使用，对应迁移后的 <code>02_剪辑目录</code> 目录。</td>
           </tr>
           <tr>
             <td>路径对照</td>
-            <td>展示含 <code>01_Data</code> 的“修改前路径 / 修改后路径 / 数量 / 状态”，用于确认本次会怎么改。</td>
+            <td>展示 <code>01_Data</code> / <code>02_剪辑目录</code> 的“修改前路径 / 修改后路径 / 数量 / 状态”，用于确认本次会怎么改。</td>
           </tr>
           <tr>
             <td>修改版本</td>
@@ -267,8 +271,9 @@
       <ol>
         <li>加入一个或多个 `.prproj` 工程。</li>
         <li>在 <code>路径切换</code> 中选择 <code>手动切换</code>。</li>
-        <li>在 <code>新项目路径</code> 中选择迁移后的项目文件夹。</li>
-        <li>工具会自动分析含 <code>01_Data</code> 的路径对照表。</li>
+        <li>在 <code>新素材路径</code> 中选择迁移后的 <code>01_Data</code> 目录。</li>
+        <li>在 <code>新工程路径</code> 中选择迁移后的 <code>02_剪辑目录</code> 目录。</li>
+        <li>工具会自动分析 <code>01_Data</code> 和 <code>02_剪辑目录</code> 的路径对照表。</li>
         <li>确认左侧“修改前路径”和右侧“修改后路径”是否符合预期。</li>
         <li>保留需要改的行，取消不需要改的行。</li>
         <li>点击 <code>执行</code>。</li>
@@ -283,11 +288,11 @@
         <tbody>
           <tr>
             <td>修改前路径</td>
-            <td>工程里当前使用的旧项目根，仅展示命中 <code>01_Data</code> 的来源路径。</td>
+            <td>工程里当前使用的旧目录，仅展示命中 <code>01_Data</code> 或 <code>02_剪辑目录</code> 的来源路径。</td>
           </tr>
           <tr>
             <td>修改后路径</td>
-            <td>本次执行后将写入工程的新项目路径。</td>
+            <td>本次执行后将写入工程的新素材路径或新工程路径。</td>
           </tr>
           <tr>
             <td>数量</td>
@@ -295,11 +300,11 @@
           </tr>
           <tr>
             <td>状态</td>
-            <td><code>将修改</code> 表示这条 <code>01_Data</code> 路径会在执行时被替换。</td>
+            <td><code>将修改</code> 表示这条 <code>01_Data</code> 或 <code>02_剪辑目录</code> 路径会在执行时被替换。</td>
           </tr>
         </tbody>
       </table>
-      <div class="warn">手动切换只会改写 <code>01_Data</code> 目录下的路径；工程路径、代理路径或其他不在 <code>01_Data</code> 下的路径不会被动到。</div>
+      <div class="warn">手动切换只会改写 <code>01_Data</code> 和 <code>02_剪辑目录</code> 两类路径；其他路径不会被动到。</div>
     </section>
 
     <section>

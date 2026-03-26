@@ -20,7 +20,7 @@ TAG_RE_TEMPLATE = r"<{tag}\b[^>]*>.*?</{tag}>"
 MAC_ROOT_RE = re.compile(r"^/Volumes/([^/]+)")
 UNC_ROOT_RE = re.compile(r"^\\\\([^\\]+)\\([^\\]+)")
 DRIVE_ROOT_RE = re.compile(r"^([A-Za-z]:)(?:[\\/]|$)")
-MEDIA_FOLDER_NAME = "01_Data"
+SUPPORTED_MANUAL_FOLDER_NAMES = ("01_Data", "02_剪辑目录")
 
 
 class OperationCancelled(RuntimeError):
@@ -216,6 +216,19 @@ def get_path_leaf_name(value: str) -> str:
     return parts[-1] if parts else ""
 
 
+def get_path_parent_name(value: str) -> str:
+    normalized = normalize_path(value)
+    style = path_style(normalized)
+    if style == "mac":
+        parts = [part for part in normalized.split("/") if part]
+        return parts[-2] if len(parts) >= 2 else ""
+    if style in {"unc", "drive"}:
+        parts = [part for part in normalized.replace("\\", "/").split("/") if part]
+        return parts[-2] if len(parts) >= 2 else ""
+    parts = [part for part in re.split(r"[\\/]+", value.strip()) if part]
+    return parts[-2] if len(parts) >= 2 else ""
+
+
 def _split_path_components(value: str) -> tuple[str, str, list[str]]:
     normalized = normalize_path(value)
     style = path_style(normalized)
@@ -295,16 +308,32 @@ def _build_target_path(target_root: str, relative_parts: list[str]) -> str:
     raise ValueError(f"Unsupported target root: {target_root}")
 
 
-def _contains_media_folder(parts: list[str]) -> bool:
-    return any(part.casefold() == MEDIA_FOLDER_NAME.casefold() for part in parts)
+def _contains_supported_manual_folder(parts: list[str]) -> bool:
+    supported = {name.casefold() for name in SUPPORTED_MANUAL_FOLDER_NAMES}
+    return any(part.casefold() in supported for part in parts)
+
+
+def _folder_type_from_path(path_value: str) -> str | None:
+    leaf = get_path_leaf_name(path_value)
+    for folder_name in SUPPORTED_MANUAL_FOLDER_NAMES:
+        if leaf.casefold() == folder_name.casefold():
+            return folder_name
+    return None
 
 
 def discover_repath_candidates(
     source_path: str | Path,
-    target_project_dir: str | Path,
+    media_target_root: str | Path | None = None,
+    project_target_root: str | Path | None = None,
 ) -> list[RepathCandidate]:
-    target_name = get_path_leaf_name(str(target_project_dir))
-    if not target_name:
+    target_project_name = ""
+    for target_root in (media_target_root, project_target_root):
+        if not target_root:
+            continue
+        target_project_name = get_path_parent_name(str(target_root))
+        if target_project_name:
+            break
+    if not target_project_name:
         return []
 
     xml_text = read_prproj_xml(source_path)
@@ -315,12 +344,22 @@ def discover_repath_candidates(
         if style == "unknown" or not parts:
             continue
         for index, part in enumerate(parts):
-            if part.casefold() != target_name.casefold():
+            if part.casefold() != target_project_name.casefold():
                 continue
             relative_parts = parts[index + 1 :]
-            if not _contains_media_folder(relative_parts):
+            if not _contains_supported_manual_folder(relative_parts):
                 continue
-            candidate = _join_path_components(style, base, parts[: index + 1])
+            supported_index = next(
+                (
+                    relative_index
+                    for relative_index, relative_part in enumerate(relative_parts, start=index + 1)
+                    if relative_part.casefold() in {name.casefold() for name in SUPPORTED_MANUAL_FOLDER_NAMES}
+                ),
+                None,
+            )
+            if supported_index is None:
+                continue
+            candidate = _join_path_components(style, base, parts[: supported_index + 1])
             normalized_candidate = normalize_path(candidate)
             counter[normalized_candidate] += 1
             styles[normalized_candidate] = style
@@ -333,21 +372,33 @@ def discover_repath_candidates(
 
 def preview_manual_repath_candidates(
     candidates: list[RepathCandidate],
-    target_root: str,
+    media_target_root: str | None,
+    project_target_root: str | None,
     config: dict | None = None,
 ) -> list[RepathPreview]:
-    normalized_target_root = normalize_path(target_root)
+    normalized_media_target_root = normalize_path(media_target_root) if media_target_root else ""
+    normalized_project_target_root = normalize_path(project_target_root) if project_target_root else ""
     previews: list[RepathPreview] = []
 
     for candidate in candidates:
+        folder_type = _folder_type_from_path(candidate.root)
+        if folder_type == "01_Data":
+            resolved_target = normalized_media_target_root or candidate.root
+        elif folder_type == "02_剪辑目录":
+            resolved_target = normalized_project_target_root or candidate.root
+        else:
+            resolved_target = candidate.root
+        safe_to_apply = bool(folder_type == "01_Data" and normalized_media_target_root) or bool(
+            folder_type == "02_剪辑目录" and normalized_project_target_root
+        )
         previews.append(
             RepathPreview(
                 source_root=candidate.root,
-                target_root=normalized_target_root,
+                target_root=resolved_target,
                 count=candidate.count,
                 path_style=candidate.path_style,
-                status="将修改",
-                safe_to_apply=True,
+                status="将修改" if safe_to_apply else "保持不变",
+                safe_to_apply=safe_to_apply,
             )
         )
     return previews
@@ -673,7 +724,8 @@ def relink_project(
 def manual_repath_project(
     source_path: str | Path,
     source_root: str | list[str],
-    target_root: str,
+    media_target_root: str | None = None,
+    project_target_root: str | None = None,
     config: dict | None = None,
     output_path: str | Path | None = None,
     progress_callback: Callable[[dict], None] | None = None,
@@ -681,14 +733,19 @@ def manual_repath_project(
 ) -> OperationReport:
     source_roots = [source_root] if isinstance(source_root, str) else list(source_root)
     normalized_source_roots = [normalize_path(root) for root in source_roots if str(root).strip()]
-    normalized_target_root = normalize_path(target_root)
+    normalized_media_target_root = normalize_path(media_target_root) if media_target_root else ""
+    normalized_project_target_root = normalize_path(project_target_root) if project_target_root else ""
     if not normalized_source_roots:
         raise ValueError("At least one source root must be selected.")
     for root in normalized_source_roots:
         if path_style(root) == "unknown":
             raise ValueError(f"Unsupported source root: {root}")
-    if path_style(normalized_target_root) == "unknown":
-        raise ValueError(f"Unsupported target root: {target_root}")
+    if not normalized_media_target_root and not normalized_project_target_root:
+        raise ValueError("At least one target root must be provided.")
+    if normalized_media_target_root and path_style(normalized_media_target_root) == "unknown":
+        raise ValueError(f"Unsupported media target root: {media_target_root}")
+    if normalized_project_target_root and path_style(normalized_project_target_root) == "unknown":
+        raise ValueError(f"Unsupported project target root: {project_target_root}")
 
     xml_text = read_prproj_xml(source_path)
 
@@ -697,12 +754,19 @@ def manual_repath_project(
             relative_parts = _extract_relative_parts(value, normalized_source_root)
             if relative_parts is None:
                 continue
-            if not _contains_media_folder(relative_parts):
+            folder_type = _folder_type_from_path(normalized_source_root)
+            if folder_type == "01_Data":
+                target_root = normalized_media_target_root
+            elif folder_type == "02_剪辑目录":
+                target_root = normalized_project_target_root
+            else:
+                target_root = ""
+            if not target_root:
                 return value, None, None
-            rebuilt = _build_target_path(normalized_target_root, relative_parts)
+            rebuilt = _build_target_path(target_root, relative_parts)
             if rebuilt == value:
                 return value, None, None
-            return rebuilt, f"{normalized_source_root} -> {normalized_target_root}", None
+            return rebuilt, f"{normalized_source_root} -> {target_root}", None
         return value, None, None
 
     updated_xml, changed, unchanged, rewritten, unmatched = replace_text_nodes(
@@ -720,7 +784,7 @@ def manual_repath_project(
 
     warnings = []
     if not changed:
-        warnings.append("No 01_Data media paths matched the selected source project root.")
+        warnings.append("No 01_Data or 02_剪辑目录 paths matched the selected source roots.")
 
     return OperationReport(
         source_path=str(source_path),
@@ -731,7 +795,7 @@ def manual_repath_project(
         path_mode="manual",
         selected_source_root=normalized_source_roots[0] if len(normalized_source_roots) == 1 else None,
         selected_source_roots=normalized_source_roots,
-        selected_target_root=normalized_target_root,
+        selected_target_root=normalized_project_target_root or normalized_media_target_root or None,
         rewritten_roots=dict(rewritten),
         unmatched_roots=dict(unmatched),
         warnings=warnings,

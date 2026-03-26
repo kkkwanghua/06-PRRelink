@@ -223,7 +223,8 @@ class PRRelinkApp(ttk.Frame):
         self.platform_target = tk.StringVar(value="none")
         self.version_target = tk.StringVar(value="none")
         self.windows_style = tk.StringVar(value=self.config_data.get("preferred_windows_style", "unc"))
-        self.manual_target_root = tk.StringVar(value="")
+        self.manual_media_target_root = tk.StringVar(value="")
+        self.manual_project_target_root = tk.StringVar(value="")
         self.progress_var = tk.DoubleVar(value=0.0)
         self.status_var = tk.StringVar(value="就绪")
         self.run_button_text = tk.StringVar(value="执行")
@@ -292,15 +293,25 @@ class PRRelinkApp(ttk.Frame):
         self.windows_style_drive = ttk.Radiobutton(path_mode_row, text="盘符", variable=self.windows_style, value="drive")
         self.windows_style_drive.pack(side="left", padx=(12, 0))
 
-        manual_target_row = ttk.Frame(ops)
-        manual_target_row.pack(fill="x", pady=(10, 0))
-        ttk.Label(manual_target_row, text="新项目路径").pack(side="left")
-        self.manual_target_entry = ttk.Entry(manual_target_row, textvariable=self.manual_target_root, width=62)
-        self.manual_target_entry.pack(side="left", padx=(12, 0), fill="x", expand=True)
-        self.manual_target_entry.bind("<Return>", self.on_manual_target_entry_changed)
-        self.manual_target_entry.bind("<FocusOut>", self.on_manual_target_entry_changed)
-        self.manual_pick_button = ttk.Button(manual_target_row, text="选择文件夹", command=self.pick_manual_target_dir)
-        self.manual_pick_button.pack(side="left", padx=(8, 0))
+        manual_media_row = ttk.Frame(ops)
+        manual_media_row.pack(fill="x", pady=(10, 0))
+        ttk.Label(manual_media_row, text="新素材路径").pack(side="left")
+        self.manual_media_entry = ttk.Entry(manual_media_row, textvariable=self.manual_media_target_root, width=62)
+        self.manual_media_entry.pack(side="left", padx=(12, 0), fill="x", expand=True)
+        self.manual_media_entry.bind("<Return>", self.on_manual_target_entry_changed)
+        self.manual_media_entry.bind("<FocusOut>", self.on_manual_target_entry_changed)
+        self.manual_media_pick_button = ttk.Button(manual_media_row, text="选择文件夹", command=self.pick_manual_media_dir)
+        self.manual_media_pick_button.pack(side="left", padx=(8, 0))
+
+        manual_project_row = ttk.Frame(ops)
+        manual_project_row.pack(fill="x", pady=(10, 0))
+        ttk.Label(manual_project_row, text="新工程路径").pack(side="left")
+        self.manual_project_entry = ttk.Entry(manual_project_row, textvariable=self.manual_project_target_root, width=62)
+        self.manual_project_entry.pack(side="left", padx=(12, 0), fill="x", expand=True)
+        self.manual_project_entry.bind("<Return>", self.on_manual_target_entry_changed)
+        self.manual_project_entry.bind("<FocusOut>", self.on_manual_target_entry_changed)
+        self.manual_project_pick_button = ttk.Button(manual_project_row, text="选择文件夹", command=self.pick_manual_project_dir)
+        self.manual_project_pick_button.pack(side="left", padx=(8, 0))
 
         compare_frame = ttk.LabelFrame(self, text="路径对照", padding=12)
         compare_frame.pack(fill="x", pady=(12, 0))
@@ -455,8 +466,10 @@ class PRRelinkApp(ttk.Frame):
         style_state = "normal" if mode == "preset" and self.platform_target.get() == "windows" else "disabled"
 
         self.platform_combo.configure(state=preset_state)
-        self.manual_target_entry.configure(state=manual_state)
-        self.manual_pick_button.configure(state=manual_state)
+        self.manual_media_entry.configure(state=manual_state)
+        self.manual_project_entry.configure(state=manual_state)
+        self.manual_media_pick_button.configure(state=manual_state)
+        self.manual_project_pick_button.configure(state=manual_state)
         self.manual_candidate_tree.state(["!disabled"] if mode == "manual" else ["disabled"])
         self.manual_select_all_button.configure(state=manual_state)
         self.manual_clear_selection_button.configure(state=manual_state)
@@ -510,24 +523,32 @@ class PRRelinkApp(ttk.Frame):
     def clear_manual_candidates_selection(self) -> None:
         self.manual_candidate_tree.selection_remove(*self.manual_candidate_tree.selection())
 
-    def pick_manual_target_dir(self) -> None:
-        selected = filedialog.askdirectory(title="选择新项目文件夹")
+    def pick_manual_media_dir(self) -> None:
+        selected = filedialog.askdirectory(title="选择新素材文件夹")
         if not selected:
             return
-        self.manual_target_root.set(selected)
+        self.manual_media_target_root.set(selected)
+        self.refresh_manual_candidates()
+
+    def pick_manual_project_dir(self) -> None:
+        selected = filedialog.askdirectory(title="选择新工程文件夹")
+        if not selected:
+            return
+        self.manual_project_target_root.set(selected)
         self.refresh_manual_candidates()
 
     def on_manual_target_entry_changed(self, _event=None) -> None:
         if self.path_mode.get() != "manual":
             return
-        if self.manual_target_root.get().strip():
+        if self.manual_media_target_root.get().strip() or self.manual_project_target_root.get().strip():
             self.refresh_manual_candidates(silent=True)
 
     def refresh_manual_candidates(self, *, silent: bool = False) -> list[RepathCandidate]:
-        target_root = self.manual_target_root.get().strip()
-        if not target_root:
+        media_target_root = self.manual_media_target_root.get().strip()
+        project_target_root = self.manual_project_target_root.get().strip()
+        if not media_target_root and not project_target_root:
             if not silent:
-                messagebox.showwarning("提示", "请先填写或选择新项目文件夹路径。", parent=self.master)
+                messagebox.showwarning("提示", "请先填写或选择新素材路径或新工程路径。", parent=self.master)
             return []
 
         path = self.get_analysis_target()
@@ -541,7 +562,11 @@ class PRRelinkApp(ttk.Frame):
             return []
 
         try:
-            candidates = discover_repath_candidates(path, target_root)
+            candidates = discover_repath_candidates(
+                path,
+                media_target_root or None,
+                project_target_root or None,
+            )
         except Exception as exc:  # noqa: BLE001
             if not silent:
                 messagebox.showerror("分析失败", str(exc), parent=self.master)
@@ -550,7 +575,12 @@ class PRRelinkApp(ttk.Frame):
 
         self.manual_candidates = candidates
         previous_roots = {candidate.root for candidate in self.get_selected_manual_candidates()}
-        previews = preview_manual_repath_candidates(candidates, target_root, self.config_data)
+        previews = preview_manual_repath_candidates(
+            candidates,
+            media_target_root or None,
+            project_target_root or None,
+            self.config_data,
+        )
         self.manual_candidate_previews = previews
         for item in self.manual_candidate_tree.get_children():
             self.manual_candidate_tree.delete(item)
@@ -570,21 +600,24 @@ class PRRelinkApp(ttk.Frame):
             for index, candidate in enumerate(candidates):
                 if candidate.root in previous_roots:
                     self.manual_candidate_tree.selection_add(str(index))
-        elif candidates:
-            self.manual_candidate_tree.selection_set(*self.manual_candidate_tree.get_children())
+        elif previews:
+            selectable_ids = [str(index) for index, preview in enumerate(previews) if preview.safe_to_apply]
+            if selectable_ids:
+                self.manual_candidate_tree.selection_set(*selectable_ids)
 
         self.log("")
         self.log("=== 手动切换候选 ===")
-        self.log(f"新项目路径: {target_root}")
+        self.log(f"新素材路径: {media_target_root or '(未填写)'}")
+        self.log(f"新工程路径: {project_target_root or '(未填写)'}")
         if not candidates:
-            self.log("未找到含 01_Data 的旧项目根候选。")
+            self.log("未找到与当前目标项目匹配的 01_Data / 02_剪辑目录 候选。")
             return []
         for preview in previews:
             self.log(
                 f"  [{preview.count}] {preview.source_root} -> {preview.target_root} [{preview.status}]"
             )
         if candidates:
-            self.log("仅显示含 01_Data 的候选，默认已全选，可手动取消不需要的来源路径。")
+            self.log("仅显示含 01_Data 或 02_剪辑目录 的候选，默认只会选中可实际改写的行。")
         return candidates
 
     def get_selected_files(self) -> list[Path]:
@@ -631,7 +664,9 @@ class PRRelinkApp(ttk.Frame):
             self.log("路径样本:")
             for item in report.sample_paths[:8]:
                 self.log(f"  {item}")
-        if self.path_mode.get() == "manual" and self.manual_target_root.get().strip():
+        if self.path_mode.get() == "manual" and (
+            self.manual_media_target_root.get().strip() or self.manual_project_target_root.get().strip()
+        ):
             self.refresh_manual_candidates(silent=True)
 
     def toggle_run_stop(self) -> None:
@@ -653,7 +688,8 @@ class PRRelinkApp(ttk.Frame):
         path_mode = self.path_mode.get()
         platform_target = self.platform_target.get()
         version_target = self.version_target.get()
-        manual_target_root = self.manual_target_root.get().strip()
+        manual_media_target_root = self.manual_media_target_root.get().strip()
+        manual_project_target_root = self.manual_project_target_root.get().strip()
         manual_candidates = self.get_selected_manual_candidates()
 
         if path_mode == "none" and version_target == "none":
@@ -663,13 +699,13 @@ class PRRelinkApp(ttk.Frame):
             messagebox.showwarning("提示", "请先选择预设切换目标平台。", parent=self.master)
             return
         if path_mode == "manual":
-            if not manual_target_root:
-                messagebox.showwarning("提示", "请先填写或选择新项目文件夹路径。", parent=self.master)
+            if not manual_media_target_root and not manual_project_target_root:
+                messagebox.showwarning("提示", "请先填写或选择新素材路径或新工程路径。", parent=self.master)
                 return
             self.refresh_manual_candidates(silent=True)
             manual_candidates = self.get_selected_manual_candidates()
             if not manual_candidates:
-                messagebox.showwarning("提示", "请先分析并至少选择一个含 01_Data 的旧项目根候选。", parent=self.master)
+                messagebox.showwarning("提示", "请先分析并至少选择一条可改写的 01_Data 或 02_剪辑目录 候选。", parent=self.master)
                 return
 
         self.stop_event.clear()
@@ -689,7 +725,8 @@ class PRRelinkApp(ttk.Frame):
             self.log(f"旧项目根数量: {len(manual_candidates)}")
             for candidate in manual_candidates:
                 self.log(f"  旧项目根: {candidate.root}")
-            self.log(f"新项目路径: {manual_target_root}")
+            self.log(f"新素材路径: {manual_media_target_root or '(未填写)'}")
+            self.log(f"新工程路径: {manual_project_target_root or '(未填写)'}")
         self.log(f"修改版本: {version_target}")
 
         self.worker_thread = threading.Thread(
@@ -701,7 +738,8 @@ class PRRelinkApp(ttk.Frame):
                 version_target,
                 self.windows_style.get(),
                 [candidate.root for candidate in manual_candidates] if manual_candidates else None,
-                manual_target_root or None,
+                manual_media_target_root or None,
+                manual_project_target_root or None,
             ),
             daemon=True,
         )
@@ -800,7 +838,8 @@ class PRRelinkApp(ttk.Frame):
         version_target: str,
         windows_style: str,
         manual_source_roots: list[str] | None,
-        manual_target_root: str | None,
+        manual_media_target_root: str | None,
+        manual_project_target_root: str | None,
     ) -> None:
         try:
             steps_per_file = int(path_mode != "none") + int(version_target != "none")
@@ -856,7 +895,7 @@ class PRRelinkApp(ttk.Frame):
                         final_report = report
                         step_index += 1
                     elif path_mode == "manual":
-                        if not manual_source_roots or not manual_target_root:
+                        if not manual_source_roots or (not manual_media_target_root and not manual_project_target_root):
                             raise RuntimeError("Manual relink roots were not prepared.")
                         if version_target != "none":
                             temp_file = tempfile.NamedTemporaryFile(prefix="prrelink_", suffix=".prproj", delete=False)
@@ -869,7 +908,8 @@ class PRRelinkApp(ttk.Frame):
                         report = manual_repath_project(
                             current_path,
                             source_root=manual_source_roots,
-                            target_root=manual_target_root,
+                            media_target_root=manual_media_target_root,
+                            project_target_root=manual_project_target_root,
                             config=self.config_data,
                             output_path=manual_output,
                             progress_callback=lambda info, idx=file_index, sp=step_index, fp=original_path: self._emit_progress(
