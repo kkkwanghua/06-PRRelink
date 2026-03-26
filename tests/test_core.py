@@ -183,6 +183,31 @@ class CoreTests(unittest.TestCase):
         self.assertIn(r"\\new-server\Archive\超燃青春的合唱\剪辑\主工程.prproj", xml)
         self.assertIn(r"\\new-server\Archive\超燃青春的合唱\素材\A001.mov", xml)
 
+    def test_manual_repath_project_supports_multiple_selected_roots(self) -> None:
+        project_path = self.create_project("manual.prproj", MANUAL_XML)
+        output = build_output_path(project_path, "ManualRelink")
+        report = manual_repath_project(
+            project_path,
+            source_root=[
+                "/Volumes/旧NAS/项目库/超燃青春的合唱",
+                r"\\old-server\Projects\超燃青春的合唱",
+            ],
+            target_root=r"\\new-server\Archive\超燃青春的合唱",
+            output_path=output,
+        )
+        xml = read_prproj_xml(output)
+        self.assertEqual(report.changed_paths, 3)
+        self.assertEqual(
+            report.selected_source_roots,
+            [
+                "/Volumes/旧NAS/项目库/超燃青春的合唱",
+                r"\\old-server\Projects\超燃青春的合唱",
+            ],
+        )
+        self.assertIn(r"\\new-server\Archive\超燃青春的合唱\剪辑\主工程.prproj", xml)
+        self.assertIn(r"\\new-server\Archive\超燃青春的合唱\素材\A001.mov", xml)
+        self.assertIn(r"\\new-server\Archive\超燃青春的合唱\剪辑\主工程.prproj</WindowsPath>", xml)
+
 
 if __name__ == "__main__":
     unittest.main()

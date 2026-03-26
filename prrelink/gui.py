@@ -177,12 +177,11 @@ class PRRelinkApp(ttk.Frame):
         self.version_target = tk.StringVar(value="none")
         self.windows_style = tk.StringVar(value=self.config_data.get("preferred_windows_style", "unc"))
         self.manual_target_root = tk.StringVar(value="")
-        self.manual_candidate_value = tk.StringVar(value="")
         self.progress_var = tk.DoubleVar(value=0.0)
         self.status_var = tk.StringVar(value="就绪")
         self.run_button_text = tk.StringVar(value="执行")
         self.manual_candidates: list[RepathCandidate] = []
-        self.manual_candidate_lookup: dict[str, RepathCandidate] = {}
+        self.manual_candidate_display: list[str] = []
 
         self.worker_thread: threading.Thread | None = None
         self.stop_event = threading.Event()
@@ -253,15 +252,20 @@ class PRRelinkApp(ttk.Frame):
         manual_candidate_row = ttk.Frame(ops)
         manual_candidate_row.pack(fill="x", pady=(10, 0))
         ttk.Label(manual_candidate_row, text="旧项目根").pack(side="left")
-        self.manual_candidate_combo = ttk.Combobox(
-            manual_candidate_row,
-            state="readonly",
-            textvariable=self.manual_candidate_value,
-            values=[],
-            width=78,
-        )
-        self.manual_candidate_combo.pack(side="left", padx=(12, 0), fill="x", expand=True)
-        self.manual_candidate_combo.bind("<<ComboboxSelected>>", self.on_manual_candidate_changed)
+        candidate_list_frame = ttk.Frame(manual_candidate_row)
+        candidate_list_frame.pack(side="left", padx=(12, 0), fill="x", expand=True)
+        self.manual_candidate_list = tk.Listbox(candidate_list_frame, height=4, selectmode=tk.MULTIPLE, exportselection=False)
+        self.manual_candidate_list.pack(side="left", fill="x", expand=True)
+        candidate_scroll = ttk.Scrollbar(candidate_list_frame, orient="vertical", command=self.manual_candidate_list.yview)
+        candidate_scroll.pack(side="left", fill="y")
+        self.manual_candidate_list.configure(yscrollcommand=candidate_scroll.set)
+        self.manual_candidate_list.bind("<<ListboxSelect>>", self.on_manual_candidate_changed)
+        manual_candidate_buttons = ttk.Frame(manual_candidate_row)
+        manual_candidate_buttons.pack(side="left", padx=(8, 0))
+        self.manual_select_all_button = ttk.Button(manual_candidate_buttons, text="全选", command=self.select_all_manual_candidates)
+        self.manual_select_all_button.pack(fill="x")
+        self.manual_clear_selection_button = ttk.Button(manual_candidate_buttons, text="清空", command=self.clear_manual_candidates_selection)
+        self.manual_clear_selection_button.pack(fill="x", pady=(6, 0))
 
         version_row = ttk.Frame(ops)
         version_row.pack(fill="x", pady=(10, 0))
@@ -376,7 +380,9 @@ class PRRelinkApp(ttk.Frame):
         self.manual_target_entry.configure(state=manual_state)
         self.manual_pick_button.configure(state=manual_state)
         self.manual_scan_button.configure(state=manual_state)
-        self.manual_candidate_combo.configure(state="readonly" if mode == "manual" else "disabled")
+        self.manual_candidate_list.configure(state="normal" if mode == "manual" else "disabled")
+        self.manual_select_all_button.configure(state=manual_state)
+        self.manual_clear_selection_button.configure(state=manual_state)
         self.windows_style_unc.configure(state=style_state)
         self.windows_style_drive.configure(state=style_state)
 
@@ -404,13 +410,22 @@ class PRRelinkApp(ttk.Frame):
         self.version_target.set(selected)
 
     def on_manual_candidate_changed(self, _event=None) -> None:
-        selected = self.manual_candidate_value.get()
-        candidate = self.manual_candidate_lookup.get(selected)
-        if candidate:
-            self.log(f"已选择旧项目根: {candidate.root}")
+        candidates = self.get_selected_manual_candidates()
+        if candidates:
+            roots = " | ".join(candidate.root for candidate in candidates)
+            self.log(f"已选择旧项目根: {roots}")
 
-    def get_selected_manual_candidate(self) -> RepathCandidate | None:
-        return self.manual_candidate_lookup.get(self.manual_candidate_value.get())
+    def get_selected_manual_candidates(self) -> list[RepathCandidate]:
+        return [self.manual_candidates[index] for index in self.manual_candidate_list.curselection()]
+
+    def select_all_manual_candidates(self) -> None:
+        if not self.manual_candidates:
+            return
+        self.manual_candidate_list.selection_set(0, tk.END)
+        self.on_manual_candidate_changed()
+
+    def clear_manual_candidates_selection(self) -> None:
+        self.manual_candidate_list.selection_clear(0, tk.END)
 
     def pick_manual_target_dir(self) -> None:
         selected = filedialog.askdirectory(title="选择新项目文件夹")
@@ -445,20 +460,21 @@ class PRRelinkApp(ttk.Frame):
             return []
 
         self.manual_candidates = candidates
-        previous_selection = self.manual_candidate_value.get()
+        previous_roots = {candidate.root for candidate in self.get_selected_manual_candidates()}
         values = [
             f"[{candidate.count}] {candidate.root} ({candidate.path_style})"
             for candidate in candidates
         ]
-        self.manual_candidate_lookup = dict(zip(values, candidates))
-        self.manual_candidate_combo.configure(values=values)
-
-        if previous_selection in values:
-            self.manual_candidate_value.set(previous_selection)
-        elif len(values) == 1:
-            self.manual_candidate_value.set(values[0])
-        else:
-            self.manual_candidate_value.set("")
+        self.manual_candidate_display = values
+        self.manual_candidate_list.delete(0, tk.END)
+        for value in values:
+            self.manual_candidate_list.insert(tk.END, value)
+        if previous_roots:
+            for index, candidate in enumerate(candidates):
+                if candidate.root in previous_roots:
+                    self.manual_candidate_list.selection_set(index)
+        elif candidates:
+            self.manual_candidate_list.selection_set(0, tk.END)
 
         self.log("")
         self.log("=== 手动切换候选 ===")
@@ -468,8 +484,8 @@ class PRRelinkApp(ttk.Frame):
             return []
         for candidate in candidates:
             self.log(f"  [{candidate.count}] {candidate.root} ({candidate.path_style})")
-        if len(values) == 1:
-            self.log(f"已自动选中唯一候选: {candidates[0].root}")
+        if candidates:
+            self.log("默认已全选候选，可手动取消不需要的来源路径。")
         return candidates
 
     def get_selected_files(self) -> list[Path]:
@@ -539,7 +555,7 @@ class PRRelinkApp(ttk.Frame):
         platform_target = self.platform_target.get()
         version_target = self.version_target.get()
         manual_target_root = self.manual_target_root.get().strip()
-        manual_candidate = self.get_selected_manual_candidate()
+        manual_candidates = self.get_selected_manual_candidates()
 
         if path_mode == "none" and version_target == "none":
             messagebox.showwarning("提示", "请至少选择一个执行项：路径切换或修改版本。", parent=self.master)
@@ -552,9 +568,9 @@ class PRRelinkApp(ttk.Frame):
                 messagebox.showwarning("提示", "请先填写或选择新项目文件夹路径。", parent=self.master)
                 return
             self.refresh_manual_candidates(silent=True)
-            manual_candidate = self.get_selected_manual_candidate()
-            if manual_candidate is None:
-                messagebox.showwarning("提示", "请先分析并确认一个旧项目根候选。", parent=self.master)
+            manual_candidates = self.get_selected_manual_candidates()
+            if not manual_candidates:
+                messagebox.showwarning("提示", "请先分析并至少选择一个旧项目根候选。", parent=self.master)
                 return
 
         self.stop_event.clear()
@@ -571,7 +587,9 @@ class PRRelinkApp(ttk.Frame):
         if path_mode == "preset":
             self.log(f"预设切换: {platform_target}")
         elif path_mode == "manual":
-            self.log(f"旧项目根: {manual_candidate.root}")
+            self.log(f"旧项目根数量: {len(manual_candidates)}")
+            for candidate in manual_candidates:
+                self.log(f"  旧项目根: {candidate.root}")
             self.log(f"新项目路径: {manual_target_root}")
         self.log(f"修改版本: {version_target}")
 
@@ -583,7 +601,7 @@ class PRRelinkApp(ttk.Frame):
                 platform_target,
                 version_target,
                 self.windows_style.get(),
-                manual_candidate.root if manual_candidate else None,
+                [candidate.root for candidate in manual_candidates] if manual_candidates else None,
                 manual_target_root or None,
             ),
             daemon=True,
@@ -682,7 +700,7 @@ class PRRelinkApp(ttk.Frame):
         platform_target: str,
         version_target: str,
         windows_style: str,
-        manual_source_root: str | None,
+        manual_source_roots: list[str] | None,
         manual_target_root: str | None,
     ) -> None:
         try:
@@ -739,7 +757,7 @@ class PRRelinkApp(ttk.Frame):
                         final_report = report
                         step_index += 1
                     elif path_mode == "manual":
-                        if not manual_source_root or not manual_target_root:
+                        if not manual_source_roots or not manual_target_root:
                             raise RuntimeError("Manual relink roots were not prepared.")
                         if version_target != "none":
                             temp_file = tempfile.NamedTemporaryFile(prefix="prrelink_", suffix=".prproj", delete=False)
@@ -751,7 +769,7 @@ class PRRelinkApp(ttk.Frame):
 
                         report = manual_repath_project(
                             current_path,
-                            source_root=manual_source_root,
+                            source_root=manual_source_roots,
                             target_root=manual_target_root,
                             output_path=manual_output,
                             progress_callback=lambda info, idx=file_index, sp=step_index, fp=original_path: self._emit_progress(

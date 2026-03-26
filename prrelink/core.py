@@ -87,6 +87,7 @@ class OperationReport:
     unchanged_paths: int
     path_mode: str = "none"
     selected_source_root: str | None = None
+    selected_source_roots: list[str] = field(default_factory=list)
     selected_target_root: str | None = None
     rewritten_roots: dict[str, int] = field(default_factory=dict)
     unmatched_roots: dict[str, int] = field(default_factory=dict)
@@ -558,29 +559,35 @@ def relink_project(
 
 def manual_repath_project(
     source_path: str | Path,
-    source_root: str,
+    source_root: str | list[str],
     target_root: str,
     output_path: str | Path | None = None,
     progress_callback: Callable[[dict], None] | None = None,
     should_cancel: Callable[[], bool] | None = None,
 ) -> OperationReport:
-    normalized_source_root = normalize_path(source_root)
+    source_roots = [source_root] if isinstance(source_root, str) else list(source_root)
+    normalized_source_roots = [normalize_path(root) for root in source_roots if str(root).strip()]
     normalized_target_root = normalize_path(target_root)
-    if path_style(normalized_source_root) == "unknown":
-        raise ValueError(f"Unsupported source root: {source_root}")
+    if not normalized_source_roots:
+        raise ValueError("At least one source root must be selected.")
+    for root in normalized_source_roots:
+        if path_style(root) == "unknown":
+            raise ValueError(f"Unsupported source root: {root}")
     if path_style(normalized_target_root) == "unknown":
         raise ValueError(f"Unsupported target root: {target_root}")
 
     xml_text = read_prproj_xml(source_path)
 
     def transform(value: str) -> tuple[str, str | None, str | None]:
-        relative_parts = _extract_relative_parts(value, normalized_source_root)
-        if relative_parts is None:
-            return value, None, None
-        rebuilt = _build_target_path(normalized_target_root, relative_parts)
-        if rebuilt == value:
-            return value, None, None
-        return rebuilt, f"{normalized_source_root} -> {normalized_target_root}", None
+        for normalized_source_root in normalized_source_roots:
+            relative_parts = _extract_relative_parts(value, normalized_source_root)
+            if relative_parts is None:
+                continue
+            rebuilt = _build_target_path(normalized_target_root, relative_parts)
+            if rebuilt == value:
+                return value, None, None
+            return rebuilt, f"{normalized_source_root} -> {normalized_target_root}", None
+        return value, None, None
 
     updated_xml, changed, unchanged, rewritten, unmatched = replace_text_nodes(
         xml_text,
@@ -606,7 +613,8 @@ def manual_repath_project(
         changed_paths=changed,
         unchanged_paths=unchanged,
         path_mode="manual",
-        selected_source_root=normalized_source_root,
+        selected_source_root=normalized_source_roots[0] if len(normalized_source_roots) == 1 else None,
+        selected_source_roots=normalized_source_roots,
         selected_target_root=normalized_target_root,
         rewritten_roots=dict(rewritten),
         unmatched_roots=dict(unmatched),
