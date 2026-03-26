@@ -37,3 +37,16 @@ python3 main.py
 cd /Users/admin/Documents/MRH/CodeBuddyCN/06-PRRelink
 python3 -m unittest discover -s tests -v
 ```
+
+## 打包 App
+
+```bash
+cd /Users/admin/Documents/MRH/CodeBuddyCN/06-PRRelink
+./scripts/build_app.sh
+```
+
+打包完成后会生成：
+
+```text
+dist/PRRelink.app
+```
