@@ -1,37 +1,37 @@
 # PRRelink v1.0.0
 
-Local desktop tool for Adobe Premiere `.prproj` files.
+`PRRelink` 是一个用于 Adobe Premiere `.prproj` 工程文件处理的本地桌面工具。
 
-Features:
+## 功能
 
-- Batch process multiple Premiere projects in one run.
-- Chain platform relink and version rewrite in the same execution.
-- Relink project paths between macOS and Windows roots.
-- Best-effort version rewrite for Premiere Pro 2019 / 2020 / 2021 / 2022.
-- Always writes a new `.prproj` file by default.
+- 支持批量处理多个 Premiere 工程文件
+- 支持在一次执行中串联“平台切换 + 修改版本”
+- 支持在 macOS 和 Windows 路径之间一键切换
+- 支持将工程版本修改为 `PR2019`、`PR2020`、`PR2021`、`PR2022`
+- 默认输出新工程文件，不直接覆盖原文件
 
-## Notes
+## 说明
 
-- The `PR2020` action is a version-gate rewrite, not a true lossless downgrade.
-- The GUI can run `platform relink + version rewrite` together on the same file list.
-- While running, the Execute button becomes Stop. Stopping cancels the remaining queue and attempts to stop the current relink step cooperatively.
-- On first open in Premiere Pro 2020, Premiere may show a repair/damaged-project prompt once.
-- If Premiere can continue opening and then save the project, that behavior is currently expected.
+- `PR2020` 等“修改版本”功能本质上是版本门槛改写，不是严格意义上的无损降级
+- 图形界面支持同一批文件同时执行“平台切换 + 修改版本”
+- 执行过程中，“执行”按钮会切换成“停止”；点击后会停止剩余队列，并尽量中断当前步骤
+- 某些工程在 Premiere Pro 2020 中首次打开时，可能会出现一次“需要修复”或“看起来已损坏”的提示
+- 如果 Premiere 可以继续打开并在保存后恢复正常，这属于当前实现方式下的预期现象
 
-## Run
+## 运行
 
 ```bash
 cd /Users/admin/Documents/MRH/CodeBuddyCN/06-PRRelink
 python3 main.py
 ```
 
-You can also launch:
+也可以直接双击启动：
 
 ```bash
 /Users/admin/Documents/MRH/CodeBuddyCN/06-PRRelink/PRRelink.command
 ```
 
-## Test
+## 测试
 
 ```bash
 cd /Users/admin/Documents/MRH/CodeBuddyCN/06-PRRelink
