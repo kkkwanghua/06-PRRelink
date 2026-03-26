@@ -577,14 +577,14 @@ class PRRelinkApp(ttk.Frame):
         self.log("=== 手动切换候选 ===")
         self.log(f"新项目路径: {target_root}")
         if not candidates:
-            self.log("未找到可确认的旧项目根候选。")
+            self.log("未找到含 01_Data 的旧项目根候选。")
             return []
         for preview in previews:
             self.log(
                 f"  [{preview.count}] {preview.source_root} -> {preview.target_root} [{preview.status}]"
             )
         if candidates:
-            self.log("默认已全选候选，可手动取消不需要的来源路径。")
+            self.log("仅显示含 01_Data 的候选，默认已全选，可手动取消不需要的来源路径。")
         return candidates
 
     def get_selected_files(self) -> list[Path]:
@@ -669,7 +669,7 @@ class PRRelinkApp(ttk.Frame):
             self.refresh_manual_candidates(silent=True)
             manual_candidates = self.get_selected_manual_candidates()
             if not manual_candidates:
-                messagebox.showwarning("提示", "请先分析并至少选择一个旧项目根候选。", parent=self.master)
+                messagebox.showwarning("提示", "请先分析并至少选择一个含 01_Data 的旧项目根候选。", parent=self.master)
                 return
 
         self.stop_event.clear()

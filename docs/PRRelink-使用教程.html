@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PRRelink 使用教程</title>
+  <style>
+    :root {
+      --bg: #eef2f7;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #5b6472;
+      --line: #d7dde7;
+      --accent: #1e3c72;
+      --accent-soft: #edf3ff;
+      --warn: #8a5a00;
+      --warn-soft: #fff6df;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background:
+        radial-gradient(circle at top right, rgba(30, 60, 114, 0.12), transparent 28%),
+        linear-gradient(180deg, #f7f9fc 0%, var(--bg) 100%);
+      color: var(--text);
+      line-height: 1.7;
+    }
+
+    .wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 40px 24px 72px;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, #1e3c72 0%, #2b5297 100%);
+      color: #fff;
+      border-radius: 24px;
+      padding: 32px;
+      box-shadow: 0 18px 40px rgba(30, 60, 114, 0.18);
+    }
+
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: 34px;
+      line-height: 1.2;
+    }
+
+    .hero p {
+      margin: 0;
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 16px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+      margin-top: 24px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: 0 10px 24px rgba(18, 30, 54, 0.05);
+    }
+
+    .card h2,
+    section h2 {
+      margin: 0 0 12px;
+      font-size: 22px;
+    }
+
+    .card h3,
+    section h3 {
+      margin: 0 0 10px;
+      font-size: 18px;
+    }
+
+    section {
+      margin-top: 24px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 24px;
+      box-shadow: 0 10px 24px rgba(18, 30, 54, 0.05);
+    }
+
+    .tag {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+
+    .tip,
+    .warn {
+      border-radius: 14px;
+      padding: 14px 16px;
+      margin-top: 12px;
+    }
+
+    .tip {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .warn {
+      background: var(--warn-soft);
+      color: var(--warn);
+    }
+
+    ol,
+    ul {
+      padding-left: 22px;
+      margin: 10px 0 0;
+    }
+
+    li + li {
+      margin-top: 6px;
+    }
+
+    code {
+      font-family: "SF Mono", "Menlo", monospace;
+      background: #f3f6fb;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 0.95em;
+    }
+
+    .table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      overflow: hidden;
+      border-radius: 14px;
+      border: 1px solid var(--line);
+    }
+
+    .table th,
+    .table td {
+      text-align: left;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+
+    .table th {
+      background: #f7f9fc;
+      font-weight: 700;
+    }
+
+    .table tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .footer {
+      margin-top: 24px;
+      color: var(--muted);
+      font-size: 14px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <h1>PRRelink 使用教程</h1>
+      <p>适用于 Premiere `.prproj` 工程的路径切换、跨平台重连、项目迁移与版本修改。</p>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <div class="tag">适合场景</div>
+        <h3>你什么时候会用到它</h3>
+        <ul>
+          <li>Mac 和 Windows 共用同一个工程</li>
+          <li>项目整体迁移到新的 NAS / 存储服务器</li>
+          <li>批量重连工程中的素材路径</li>
+          <li>将工程修改为较低版本的 Premiere 工程号</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="tag">核心能力</div>
+        <h3>当前版本支持</h3>
+        <ul>
+          <li>批量处理多个工程</li>
+          <li>拖放 `.prproj` 到窗口</li>
+          <li>预设切换与手动切换</li>
+          <li>修改版本：PR2019 / PR2020 / PR2021 / PR2022</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="tag">输出原则</div>
+        <h3>不会覆盖原工程</h3>
+        <ul>
+          <li>默认生成新副本</li>
+          <li>原工程文件保留不动</li>
+          <li>处理进度和结果会写入日志 / 报告</li>
+        </ul>
+      </div>
+    </div>
+
+    <section>
+      <h2>界面说明</h2>
+      <table class="table">
+        <thead>
+          <tr>
+            <th>区域</th>
+            <th>作用</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>工程文件</td>
+            <td>选择或拖放要处理的 `.prproj` 文件，可批量处理。</td>
+          </tr>
+          <tr>
+            <td>路径切换</td>
+            <td>选择 <code>不切换</code>、<code>预设切换</code> 或 <code>手动切换</code>。</td>
+          </tr>
+          <tr>
+            <td>新项目路径</td>
+            <td>仅在手动切换时使用，填写迁移后的新项目文件夹路径。</td>
+          </tr>
+          <tr>
+            <td>路径对照</td>
+            <td>展示含 <code>01_Data</code> 的“修改前路径 / 修改后路径 / 数量 / 状态”，用于确认本次会怎么改。</td>
+          </tr>
+          <tr>
+            <td>修改版本</td>
+            <td>可选是否修改工程版本号。</td>
+          </tr>
+          <tr>
+            <td>日志 / 报告</td>
+            <td>显示处理进度、完成结果、未处理路径和 warning。</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>常用操作 1：预设切换</h2>
+      <ol>
+        <li>把一个或多个 `.prproj` 加入工程文件列表。</li>
+        <li>在 <code>路径切换</code> 中选择 <code>预设切换</code>。</li>
+        <li>在 <code>预设切换</code> 中选择目标平台：<code>切换到 Windows</code> 或 <code>切换到 macOS</code>。</li>
+        <li>如果目标是 Windows，可在旁边选择输出风格：<code>UNC / IP</code> 或 <code>盘符</code>。</li>
+        <li>点击 <code>执行</code>。</li>
+      </ol>
+      <div class="tip">适合 Mac / Windows 共用同一个 NAS、只是路径写法不同的场景。</div>
+    </section>
+
+    <section>
+      <h2>常用操作 2：手动切换</h2>
+      <ol>
+        <li>加入一个或多个 `.prproj` 工程。</li>
+        <li>在 <code>路径切换</code> 中选择 <code>手动切换</code>。</li>
+        <li>在 <code>新项目路径</code> 中选择迁移后的项目文件夹。</li>
+        <li>工具会自动分析含 <code>01_Data</code> 的路径对照表。</li>
+        <li>确认左侧“修改前路径”和右侧“修改后路径”是否符合预期。</li>
+        <li>保留需要改的行，取消不需要改的行。</li>
+        <li>点击 <code>执行</code>。</li>
+      </ol>
+      <table class="table">
+        <thead>
+          <tr>
+            <th>列</th>
+            <th>含义</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>修改前路径</td>
+            <td>工程里当前使用的旧项目根，仅展示命中 <code>01_Data</code> 的来源路径。</td>
+          </tr>
+          <tr>
+            <td>修改后路径</td>
+            <td>本次执行后将写入工程的新项目路径。</td>
+          </tr>
+          <tr>
+            <td>数量</td>
+            <td>命中这条路径根的次数。</td>
+          </tr>
+          <tr>
+            <td>状态</td>
+            <td><code>将修改</code> 表示这条 <code>01_Data</code> 路径会在执行时被替换。</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="warn">手动切换只会改写 <code>01_Data</code> 目录下的路径；工程路径、代理路径或其他不在 <code>01_Data</code> 下的路径不会被动到。</div>
+    </section>
+
+    <section>
+      <h2>常用操作 3：修改版本</h2>
+      <ol>
+        <li>在 <code>修改版本</code> 中选择目标版本。</li>
+        <li>可以单独执行，也可以和路径切换一起执行。</li>
+        <li>点击 <code>执行</code> 后，工具会在路径切换完成后再修改版本。</li>
+      </ol>
+      <div class="warn">“修改版本”本质上是工程版本门槛改写，不保证所有高版本特性都能在低版本中无损打开。</div>
+    </section>
+
+    <section>
+      <h2>批量处理与停止</h2>
+      <ul>
+        <li>可一次加入多个 `.prproj` 文件，按列表顺序依次处理。</li>
+        <li>执行中按钮会从 <code>执行</code> 切换为 <code>停止</code>。</li>
+        <li>点击 <code>停止</code> 后，会停止剩余队列，并尽量在当前步骤结束后退出。</li>
+      </ul>
+    </section>
+
+    <div class="footer">PRRelink 使用教程</div>
+  </div>
+</body>
+</html>

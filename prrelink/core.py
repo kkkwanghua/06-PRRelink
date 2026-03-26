@@ -20,6 +20,7 @@ TAG_RE_TEMPLATE = r"<{tag}\b[^>]*>.*?</{tag}>"
 MAC_ROOT_RE = re.compile(r"^/Volumes/([^/]+)")
 UNC_ROOT_RE = re.compile(r"^\\\\([^\\]+)\\([^\\]+)")
 DRIVE_ROOT_RE = re.compile(r"^([A-Za-z]:)(?:[\\/]|$)")
+MEDIA_FOLDER_NAME = "01_Data"
 
 
 class OperationCancelled(RuntimeError):
@@ -294,6 +295,10 @@ def _build_target_path(target_root: str, relative_parts: list[str]) -> str:
     raise ValueError(f"Unsupported target root: {target_root}")
 
 
+def _contains_media_folder(parts: list[str]) -> bool:
+    return any(part.casefold() == MEDIA_FOLDER_NAME.casefold() for part in parts)
+
+
 def discover_repath_candidates(
     source_path: str | Path,
     target_project_dir: str | Path,
@@ -312,6 +317,9 @@ def discover_repath_candidates(
         for index, part in enumerate(parts):
             if part.casefold() != target_name.casefold():
                 continue
+            relative_parts = parts[index + 1 :]
+            if not _contains_media_folder(relative_parts):
+                continue
             candidate = _join_path_components(style, base, parts[: index + 1])
             normalized_candidate = normalize_path(candidate)
             counter[normalized_candidate] += 1
@@ -329,32 +337,17 @@ def preview_manual_repath_candidates(
     config: dict | None = None,
 ) -> list[RepathPreview]:
     normalized_target_root = normalize_path(target_root)
-    mappings = build_mappings(config or {"root_mappings": []})
-    use_safe_mapping = bool(mappings) and len(candidates) > 1
     previews: list[RepathPreview] = []
 
     for candidate in candidates:
-        resolved_target = normalized_target_root
-        safe_to_apply = True
-        status = "将修改"
-        if use_safe_mapping:
-            resolved_target, _skipped_root = _resolve_manual_target_root(
-                candidate.root,
-                normalized_target_root,
-                mappings,
-            )
-            if not resolved_target:
-                resolved_target = candidate.root
-                safe_to_apply = False
-                status = "保持不变"
         previews.append(
             RepathPreview(
                 source_root=candidate.root,
-                target_root=resolved_target,
+                target_root=normalized_target_root,
                 count=candidate.count,
                 path_style=candidate.path_style,
-                status=status,
-                safe_to_apply=safe_to_apply,
+                status="将修改",
+                safe_to_apply=True,
             )
         )
     return previews
@@ -698,36 +691,18 @@ def manual_repath_project(
         raise ValueError(f"Unsupported target root: {target_root}")
 
     xml_text = read_prproj_xml(source_path)
-    mappings = build_mappings(config or {"root_mappings": []})
-    resolved_target_roots: dict[str, str] = {}
-    skipped_source_roots: list[str] = []
-    use_safe_mapping = bool(mappings) and len(normalized_source_roots) > 1
-    for normalized_source_root in normalized_source_roots:
-        if not use_safe_mapping:
-            resolved_target_roots[normalized_source_root] = normalized_target_root
-            continue
-        resolved_target, skipped_root = _resolve_manual_target_root(
-            normalized_source_root,
-            normalized_target_root,
-            mappings,
-        )
-        if resolved_target:
-            resolved_target_roots[normalized_source_root] = resolved_target
-        else:
-            skipped_source_roots.append(skipped_root or normalized_source_root)
 
     def transform(value: str) -> tuple[str, str | None, str | None]:
         for normalized_source_root in normalized_source_roots:
             relative_parts = _extract_relative_parts(value, normalized_source_root)
             if relative_parts is None:
                 continue
-            target_for_source = resolved_target_roots.get(normalized_source_root)
-            if not target_for_source:
-                return value, None, detect_root(value)
-            rebuilt = _build_target_path(target_for_source, relative_parts)
+            if not _contains_media_folder(relative_parts):
+                return value, None, None
+            rebuilt = _build_target_path(normalized_target_root, relative_parts)
             if rebuilt == value:
                 return value, None, None
-            return rebuilt, f"{normalized_source_root} -> {target_for_source}", None
+            return rebuilt, f"{normalized_source_root} -> {normalized_target_root}", None
         return value, None, None
 
     updated_xml, changed, unchanged, rewritten, unmatched = replace_text_nodes(
@@ -745,11 +720,7 @@ def manual_repath_project(
 
     warnings = []
     if not changed:
-        warnings.append("No path values matched the selected source project root.")
-    if skipped_source_roots:
-        warnings.append("Some selected source roots could not be safely mapped and were left unchanged.")
-        for root in skipped_source_roots:
-            unmatched[root] += 1
+        warnings.append("No 01_Data media paths matched the selected source project root.")
 
     return OperationReport(
         source_path=str(source_path),
