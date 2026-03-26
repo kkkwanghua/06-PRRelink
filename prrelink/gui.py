@@ -14,18 +14,26 @@ from tkinter.scrolledtext import ScrolledText
 from .config import load_config, save_config
 from .core import (
     OperationCancelled,
+    RepathCandidate,
     analyze_project,
     build_mappings,
     build_output_path,
+    discover_repath_candidates,
     downgrade_project,
     get_supported_downgrade_targets,
+    manual_repath_project,
     relink_project,
 )
 from .version import __version__
 
 
+PATH_MODE_OPTIONS = {
+    "none": "不切换",
+    "preset": "预设切换",
+    "manual": "手动切换",
+}
+
 PLATFORM_OPTIONS = {
-    "none": "不切换平台",
     "windows": "切换到 Windows",
     "mac": "切换到 macOS",
 }
@@ -164,12 +172,17 @@ class PRRelinkApp(ttk.Frame):
 
         self.config_data = load_config()
         self.file_paths: list[str] = []
+        self.path_mode = tk.StringVar(value="none")
         self.platform_target = tk.StringVar(value="none")
         self.version_target = tk.StringVar(value="none")
         self.windows_style = tk.StringVar(value=self.config_data.get("preferred_windows_style", "unc"))
+        self.manual_target_root = tk.StringVar(value="")
+        self.manual_candidate_value = tk.StringVar(value="")
         self.progress_var = tk.DoubleVar(value=0.0)
         self.status_var = tk.StringVar(value="就绪")
         self.run_button_text = tk.StringVar(value="执行")
+        self.manual_candidates: list[RepathCandidate] = []
+        self.manual_candidate_lookup: dict[str, RepathCandidate] = {}
 
         self.worker_thread: threading.Thread | None = None
         self.stop_event = threading.Event()
@@ -208,14 +221,47 @@ class PRRelinkApp(ttk.Frame):
         ops = ttk.LabelFrame(self, text="执行选项", padding=12)
         ops.pack(fill="x", pady=(12, 0))
 
+        path_mode_row = ttk.Frame(ops)
+        path_mode_row.pack(fill="x")
+        ttk.Label(path_mode_row, text="路径切换").pack(side="left")
+        path_mode_values = [PATH_MODE_OPTIONS[key] for key in PATH_MODE_OPTIONS]
+        self.path_mode_combo = ttk.Combobox(path_mode_row, state="readonly", values=path_mode_values, width=20)
+        self.path_mode_combo.pack(side="left", padx=(12, 0))
+        self.path_mode_combo.current(0)
+        self.path_mode_combo.bind("<<ComboboxSelected>>", self.on_path_mode_changed)
+
         platform_row = ttk.Frame(ops)
-        platform_row.pack(fill="x")
-        ttk.Label(platform_row, text="平台切换").pack(side="left")
+        platform_row.pack(fill="x", pady=(10, 0))
+        ttk.Label(platform_row, text="预设切换").pack(side="left")
         platform_values = [PLATFORM_OPTIONS[key] for key in PLATFORM_OPTIONS]
-        self.platform_combo = ttk.Combobox(platform_row, state="readonly", values=platform_values, width=28)
+        self.platform_combo = ttk.Combobox(platform_row, state="readonly", values=platform_values, width=20)
         self.platform_combo.pack(side="left", padx=(12, 0))
         self.platform_combo.current(0)
         self.platform_combo.bind("<<ComboboxSelected>>", self.on_platform_changed)
+        self.platform_target.set("windows")
+
+        manual_target_row = ttk.Frame(ops)
+        manual_target_row.pack(fill="x", pady=(10, 0))
+        ttk.Label(manual_target_row, text="新项目路径").pack(side="left")
+        self.manual_target_entry = ttk.Entry(manual_target_row, textvariable=self.manual_target_root, width=62)
+        self.manual_target_entry.pack(side="left", padx=(12, 0), fill="x", expand=True)
+        self.manual_pick_button = ttk.Button(manual_target_row, text="选择文件夹", command=self.pick_manual_target_dir)
+        self.manual_pick_button.pack(side="left", padx=(8, 0))
+        self.manual_scan_button = ttk.Button(manual_target_row, text="分析旧路径", command=self.refresh_manual_candidates)
+        self.manual_scan_button.pack(side="left", padx=(8, 0))
+
+        manual_candidate_row = ttk.Frame(ops)
+        manual_candidate_row.pack(fill="x", pady=(10, 0))
+        ttk.Label(manual_candidate_row, text="旧项目根").pack(side="left")
+        self.manual_candidate_combo = ttk.Combobox(
+            manual_candidate_row,
+            state="readonly",
+            textvariable=self.manual_candidate_value,
+            values=[],
+            width=78,
+        )
+        self.manual_candidate_combo.pack(side="left", padx=(12, 0), fill="x", expand=True)
+        self.manual_candidate_combo.bind("<<ComboboxSelected>>", self.on_manual_candidate_changed)
 
         version_row = ttk.Frame(ops)
         version_row.pack(fill="x", pady=(10, 0))
@@ -229,12 +275,14 @@ class PRRelinkApp(ttk.Frame):
         style_row = ttk.Frame(ops)
         style_row.pack(fill="x", pady=(10, 0))
         ttk.Label(style_row, text="Windows 输出风格").pack(side="left")
-        ttk.Radiobutton(style_row, text="UNC / IP", variable=self.windows_style, value="unc").pack(side="left", padx=(12, 0))
-        ttk.Radiobutton(style_row, text="盘符", variable=self.windows_style, value="drive").pack(side="left", padx=(12, 0))
+        self.windows_style_unc = ttk.Radiobutton(style_row, text="UNC / IP", variable=self.windows_style, value="unc")
+        self.windows_style_unc.pack(side="left", padx=(12, 0))
+        self.windows_style_drive = ttk.Radiobutton(style_row, text="盘符", variable=self.windows_style, value="drive")
+        self.windows_style_drive.pack(side="left", padx=(12, 0))
 
         note = ttk.Label(
             ops,
-            text="可同时选择平台切换和修改版本。若两项都选中，将先切换平台，再生成目标版本副本。",
+            text="路径切换支持预设切换或手动切换；路径切换完成后可继续串联修改版本。",
         )
         note.pack(anchor="w", pady=(10, 0))
 
@@ -253,6 +301,7 @@ class PRRelinkApp(ttk.Frame):
         report_frame.pack(fill="both", expand=True)
         self.output = ScrolledText(report_frame, wrap="word", font=("Menlo", 12))
         self.output.pack(fill="both", expand=True)
+        self._update_path_mode_ui()
 
     def log(self, message: str) -> None:
         self.output.insert("end", message.rstrip() + "\n")
@@ -315,13 +364,37 @@ class PRRelinkApp(ttk.Frame):
         self.config_data = config_data
         self.windows_style.set(config_data.get("preferred_windows_style", "unc"))
         self.log("配置已保存。")
+        self._update_path_mode_ui()
+
+    def _update_path_mode_ui(self) -> None:
+        mode = self.path_mode.get()
+        preset_state = "readonly" if mode == "preset" else "disabled"
+        manual_state = "normal" if mode == "manual" else "disabled"
+        style_state = "normal" if mode == "preset" and self.platform_target.get() == "windows" else "disabled"
+
+        self.platform_combo.configure(state=preset_state)
+        self.manual_target_entry.configure(state=manual_state)
+        self.manual_pick_button.configure(state=manual_state)
+        self.manual_scan_button.configure(state=manual_state)
+        self.manual_candidate_combo.configure(state="readonly" if mode == "manual" else "disabled")
+        self.windows_style_unc.configure(state=style_state)
+        self.windows_style_drive.configure(state=style_state)
+
+    def on_path_mode_changed(self, _event=None) -> None:
+        selected = self.path_mode_combo.get()
+        for key, label in PATH_MODE_OPTIONS.items():
+            if selected == label:
+                self.path_mode.set(key)
+                break
+        self._update_path_mode_ui()
 
     def on_platform_changed(self, _event=None) -> None:
         selected = self.platform_combo.get()
         for key, label in PLATFORM_OPTIONS.items():
             if selected == label:
                 self.platform_target.set(key)
-                return
+                break
+        self._update_path_mode_ui()
 
     def on_version_changed(self, _event=None) -> None:
         selected = self.version_combo.get()
@@ -329,6 +402,75 @@ class PRRelinkApp(ttk.Frame):
             self.version_target.set("none")
             return
         self.version_target.set(selected)
+
+    def on_manual_candidate_changed(self, _event=None) -> None:
+        selected = self.manual_candidate_value.get()
+        candidate = self.manual_candidate_lookup.get(selected)
+        if candidate:
+            self.log(f"已选择旧项目根: {candidate.root}")
+
+    def get_selected_manual_candidate(self) -> RepathCandidate | None:
+        return self.manual_candidate_lookup.get(self.manual_candidate_value.get())
+
+    def pick_manual_target_dir(self) -> None:
+        selected = filedialog.askdirectory(title="选择新项目文件夹")
+        if not selected:
+            return
+        self.manual_target_root.set(selected)
+        self.refresh_manual_candidates()
+
+    def refresh_manual_candidates(self, *, silent: bool = False) -> list[RepathCandidate]:
+        target_root = self.manual_target_root.get().strip()
+        if not target_root:
+            if not silent:
+                messagebox.showwarning("提示", "请先填写或选择新项目文件夹路径。", parent=self.master)
+            return []
+
+        path = self.get_analysis_target()
+        if not path:
+            if not silent:
+                messagebox.showwarning("提示", "请先选择至少一个 .prproj 文件。", parent=self.master)
+            return []
+        if not path.exists():
+            if not silent:
+                messagebox.showerror("错误", f"文件不存在:\n{path}", parent=self.master)
+            return []
+
+        try:
+            candidates = discover_repath_candidates(path, target_root)
+        except Exception as exc:  # noqa: BLE001
+            if not silent:
+                messagebox.showerror("分析失败", str(exc), parent=self.master)
+            self.log(traceback.format_exc())
+            return []
+
+        self.manual_candidates = candidates
+        previous_selection = self.manual_candidate_value.get()
+        values = [
+            f"[{candidate.count}] {candidate.root} ({candidate.path_style})"
+            for candidate in candidates
+        ]
+        self.manual_candidate_lookup = dict(zip(values, candidates))
+        self.manual_candidate_combo.configure(values=values)
+
+        if previous_selection in values:
+            self.manual_candidate_value.set(previous_selection)
+        elif len(values) == 1:
+            self.manual_candidate_value.set(values[0])
+        else:
+            self.manual_candidate_value.set("")
+
+        self.log("")
+        self.log("=== 手动切换候选 ===")
+        self.log(f"新项目路径: {target_root}")
+        if not candidates:
+            self.log("未找到可确认的旧项目根候选。")
+            return []
+        for candidate in candidates:
+            self.log(f"  [{candidate.count}] {candidate.root} ({candidate.path_style})")
+        if len(values) == 1:
+            self.log(f"已自动选中唯一候选: {candidates[0].root}")
+        return candidates
 
     def get_selected_files(self) -> list[Path]:
         if not self.file_paths:
@@ -374,6 +516,8 @@ class PRRelinkApp(ttk.Frame):
             self.log("路径样本:")
             for item in report.sample_paths[:8]:
                 self.log(f"  {item}")
+        if self.path_mode.get() == "manual" and self.manual_target_root.get().strip():
+            self.refresh_manual_candidates(silent=True)
 
     def toggle_run_stop(self) -> None:
         if self.is_running:
@@ -391,11 +535,27 @@ class PRRelinkApp(ttk.Frame):
                 messagebox.showerror("错误", f"文件不存在:\n{path}", parent=self.master)
                 return
 
+        path_mode = self.path_mode.get()
         platform_target = self.platform_target.get()
         version_target = self.version_target.get()
-        if platform_target == "none" and version_target == "none":
-            messagebox.showwarning("提示", "请至少选择一个执行项：平台切换或修改版本。", parent=self.master)
+        manual_target_root = self.manual_target_root.get().strip()
+        manual_candidate = self.get_selected_manual_candidate()
+
+        if path_mode == "none" and version_target == "none":
+            messagebox.showwarning("提示", "请至少选择一个执行项：路径切换或修改版本。", parent=self.master)
             return
+        if path_mode == "preset" and platform_target == "none":
+            messagebox.showwarning("提示", "请先选择预设切换目标平台。", parent=self.master)
+            return
+        if path_mode == "manual":
+            if not manual_target_root:
+                messagebox.showwarning("提示", "请先填写或选择新项目文件夹路径。", parent=self.master)
+                return
+            self.refresh_manual_candidates(silent=True)
+            manual_candidate = self.get_selected_manual_candidate()
+            if manual_candidate is None:
+                messagebox.showwarning("提示", "请先分析并确认一个旧项目根候选。", parent=self.master)
+                return
 
         self.stop_event.clear()
         self.completed_outputs = []
@@ -407,12 +567,25 @@ class PRRelinkApp(ttk.Frame):
         self.log("")
         self.log("=== 开始执行 ===")
         self.log(f"工程数: {len(files)}")
-        self.log(f"平台切换: {platform_target}")
+        self.log(f"路径切换模式: {path_mode}")
+        if path_mode == "preset":
+            self.log(f"预设切换: {platform_target}")
+        elif path_mode == "manual":
+            self.log(f"旧项目根: {manual_candidate.root}")
+            self.log(f"新项目路径: {manual_target_root}")
         self.log(f"修改版本: {version_target}")
 
         self.worker_thread = threading.Thread(
             target=self._worker,
-            args=(files, platform_target, version_target, self.windows_style.get()),
+            args=(
+                files,
+                path_mode,
+                platform_target,
+                version_target,
+                self.windows_style.get(),
+                manual_candidate.root if manual_candidate else None,
+                manual_target_root or None,
+            ),
             daemon=True,
         )
         self.worker_thread.start()
@@ -505,12 +678,15 @@ class PRRelinkApp(ttk.Frame):
     def _worker(
         self,
         files: list[Path],
+        path_mode: str,
         platform_target: str,
         version_target: str,
         windows_style: str,
+        manual_source_root: str | None,
+        manual_target_root: str | None,
     ) -> None:
         try:
-            steps_per_file = int(platform_target != "none") + int(version_target != "none")
+            steps_per_file = int(path_mode != "none") + int(version_target != "none")
             completed = 0
 
             for file_index, source_path in enumerate(files, start=1):
@@ -531,7 +707,7 @@ class PRRelinkApp(ttk.Frame):
                 final_report = None
 
                 try:
-                    if platform_target != "none":
+                    if path_mode == "preset":
                         platform_suffix = "Win" if platform_target == "windows" else "Mac"
                         if version_target != "none":
                             temp_file = tempfile.NamedTemporaryFile(prefix="prrelink_", suffix=".prproj", delete=False)
@@ -562,11 +738,44 @@ class PRRelinkApp(ttk.Frame):
                         current_path = Path(report.output_path)
                         final_report = report
                         step_index += 1
+                    elif path_mode == "manual":
+                        if not manual_source_root or not manual_target_root:
+                            raise RuntimeError("Manual relink roots were not prepared.")
+                        if version_target != "none":
+                            temp_file = tempfile.NamedTemporaryFile(prefix="prrelink_", suffix=".prproj", delete=False)
+                            temp_file.close()
+                            manual_output = Path(temp_file.name)
+                            temp_paths.append(manual_output.as_posix())
+                        else:
+                            manual_output = build_output_path(original_path, "ManualRelink")
+
+                        report = manual_repath_project(
+                            current_path,
+                            source_root=manual_source_root,
+                            target_root=manual_target_root,
+                            output_path=manual_output,
+                            progress_callback=lambda info, idx=file_index, sp=step_index, fp=original_path: self._emit_progress(
+                                file_index=idx,
+                                file_total=len(files),
+                                step_index=sp,
+                                steps_per_file=steps_per_file,
+                                stage=info["stage"],
+                                processed=info["processed"],
+                                total=info["total"],
+                                file_path=fp,
+                            ),
+                            should_cancel=self.stop_event.is_set,
+                        )
+                        current_path = Path(report.output_path)
+                        final_report = report
+                        step_index += 1
 
                     if version_target != "none":
                         suffix_parts = []
-                        if platform_target != "none":
+                        if path_mode == "preset":
                             suffix_parts.append("Win" if platform_target == "windows" else "Mac")
+                        elif path_mode == "manual":
+                            suffix_parts.append("ManualRelink")
                         suffix_parts.append(version_target)
                         version_output = build_output_path(original_path, "_".join(suffix_parts))
                         report = downgrade_project(

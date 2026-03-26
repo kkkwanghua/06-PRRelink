@@ -12,7 +12,12 @@ APP_NAME="PRRelink-v${VERSION}"
 
 cd "$PROJECT_DIR"
 
-/bin/rm -rf build dist PRRelink.spec "${APP_NAME}.spec"
+/bin/rm -rf build PRRelink.spec "${APP_NAME}.spec"
+if [ -d dist ]; then
+  find dist -mindepth 1 -maxdepth 1 -exec /bin/rm -rf {} +
+else
+  mkdir -p dist
+fi
 
 python3 "$SCRIPT_DIR/generate_icon_assets.py"
 

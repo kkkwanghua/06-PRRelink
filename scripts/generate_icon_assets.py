@@ -4,7 +4,7 @@ import math
 import shutil
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
@@ -23,105 +23,117 @@ def rounded_rect_mask(size: int, radius: int) -> Image.Image:
 
 
 def build_background(size: int) -> Image.Image:
-    image = Image.new("RGBA", (size, size), BASE_BG)
+    return Image.new("RGBA", (size, size), BASE_BG)
 
-    radial = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    radial_px = radial.load()
-    cx = size * 0.28
-    cy = size * 0.12
-    max_radius = size * 1.15
+
+def vertical_gradient(size: int, top: tuple[int, int, int, int], bottom: tuple[int, int, int, int]) -> Image.Image:
+    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    px = image.load()
     for y in range(size):
+        t = y / max(1, size - 1)
+        color = tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(4))
         for x in range(size):
-            distance = math.dist((x, y), (cx, cy)) / max_radius
-            alpha = max(0, int(34 * (1 - distance)))
-            radial_px[x, y] = (168, 200, 255, alpha)
-    image = Image.alpha_composite(image, radial)
-
-    vignette = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    vignette_px = vignette.load()
-    cx = size / 2
-    cy = size / 2
-    max_radius = size * 0.78
-    for y in range(size):
-        for x in range(size):
-            distance = math.dist((x, y), (cx, cy)) / max_radius
-            alpha = min(40, max(0, int(90 * (distance - 0.52))))
-            vignette_px[x, y] = (15, 28, 58, alpha)
-    image = Image.alpha_composite(image, vignette)
-
+            px[x, y] = color
     return image
 
 
-def draw_ring(draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], fill: tuple[int, int, int, int], inner_fill=(0, 0, 0, 0), radius=90, inset=48) -> None:
-    draw.rounded_rectangle(box, radius=radius, fill=fill)
+def ring_mask(size: int, box: tuple[int, int, int, int], radius: int, inset: int) -> Image.Image:
+    mask = Image.new("L", (size, size), 0)
+    draw = ImageDraw.Draw(mask)
+    draw.rounded_rectangle(box, radius=radius, fill=255)
     inner = (box[0] + inset, box[1] + inset, box[2] - inset, box[3] - inset)
-    draw.rounded_rectangle(inner, radius=max(12, radius - inset), fill=inner_fill)
+    draw.rounded_rectangle(inner, radius=max(12, radius - inset), fill=0)
+    return mask
 
 
-def build_symbol(size: int) -> Image.Image:
-    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    shadow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    shadow_draw = ImageDraw.Draw(shadow)
-    symbol_draw = ImageDraw.Draw(image)
+def apply_mask(image: Image.Image, mask: Image.Image) -> Image.Image:
+    layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    layer.paste(image, (0, 0), mask)
+    return layer
 
-    outer_fill = (255, 185, 94, 255)
-    inner_fill = (0, 0, 0, 0)
-    bar_fill = (255, 161, 56, 255)
 
-    left = (110, 286, 474, 650)
-    right = (550, 286, 914, 650)
-    bar = (336, 404, 688, 532)
+def build_link_layer(size: int, box: tuple[int, int, int, int], *, rotation: float, shadow_alpha: int) -> tuple[Image.Image, Image.Image]:
+    radius = 112
+    inset = 72
+    mask = ring_mask(size, box, radius, inset)
 
-    shadow_color = (87, 37, 5, 135)
-    for dx, dy in [(0, 28), (0, 18)]:
-        draw_ring(shadow_draw, (left[0], left[1] + dy, left[2], left[3] + dy), shadow_color, radius=118, inset=78)
-        draw_ring(shadow_draw, (right[0], right[1] + dy, right[2], right[3] + dy), shadow_color, radius=118, inset=78)
-        shadow_draw.rounded_rectangle((bar[0], bar[1] + dy, bar[2], bar[3] + dy), radius=68, fill=shadow_color)
-    shadow = shadow.filter(ImageFilter.GaussianBlur(20))
+    gradient = vertical_gradient(size, (255, 214, 132, 255), (204, 109, 24, 255))
+    base = apply_mask(gradient, mask)
 
-    draw_ring(symbol_draw, left, outer_fill, inner_fill=inner_fill, radius=118, inset=78)
-    draw_ring(symbol_draw, right, outer_fill, inner_fill=inner_fill, radius=118, inset=78)
-    symbol_draw.rounded_rectangle(bar, radius=68, fill=bar_fill)
+    top_gloss = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    gdraw = ImageDraw.Draw(top_gloss)
+    gdraw.rounded_rectangle((box[0] + 20, box[1] + 16, box[2] - 20, box[1] + 118), radius=64, fill=(255, 246, 210, 88))
+    gdraw.rounded_rectangle((box[0] + 40, box[1] + 116, box[2] - 40, box[1] + 176), radius=38, fill=(255, 241, 196, 40))
+    top_gloss = top_gloss.filter(ImageFilter.GaussianBlur(16))
 
-    cutout = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    cdraw = ImageDraw.Draw(cutout)
-    cdraw.rounded_rectangle((356, 420, 662, 516), radius=48, fill=(0, 0, 0, 0))
-
-    highlight = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    hdraw = ImageDraw.Draw(highlight)
-    hdraw.rounded_rectangle((140, 310, 444, 418), radius=54, fill=(255, 236, 206, 62))
-    hdraw.rounded_rectangle((580, 310, 884, 418), radius=54, fill=(255, 236, 206, 62))
-    hdraw.rounded_rectangle((360, 416, 664, 462), radius=24, fill=(255, 230, 198, 48))
-    highlight = highlight.filter(ImageFilter.GaussianBlur(10))
+    bottom_shade = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    bdraw = ImageDraw.Draw(bottom_shade)
+    bdraw.rounded_rectangle((box[0] + 24, box[3] - 140, box[2] - 24, box[3] - 18), radius=70, fill=(112, 44, 4, 70))
+    bottom_shade = bottom_shade.filter(ImageFilter.GaussianBlur(18))
 
     inner_shadow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     idraw = ImageDraw.Draw(inner_shadow)
-    idraw.rounded_rectangle((176, 348, 408, 576), radius=84, fill=(126, 56, 0, 50))
-    idraw.rounded_rectangle((616, 348, 848, 576), radius=84, fill=(126, 56, 0, 50))
-    idraw.rounded_rectangle((374, 444, 650, 510), radius=30, fill=(126, 56, 0, 30))
-    inner_shadow = inner_shadow.filter(ImageFilter.GaussianBlur(12))
+    inner = (box[0] + inset, box[1] + inset, box[2] - inset, box[3] - inset)
+    idraw.rounded_rectangle((inner[0] - 4, inner[1] - 4, inner[2] + 4, inner[3] + 26), radius=54, outline=(120, 54, 8, 110), width=18)
+    inner_shadow = inner_shadow.filter(ImageFilter.GaussianBlur(6))
 
-    combined = Image.alpha_composite(shadow, image)
-    combined = Image.alpha_composite(combined, inner_shadow)
-    combined = Image.alpha_composite(combined, highlight)
+    outer_rim = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    odraw = ImageDraw.Draw(outer_rim)
+    odraw.rounded_rectangle(box, radius=radius, outline=(255, 239, 193, 92), width=14)
+    outer_rim = outer_rim.filter(ImageFilter.GaussianBlur(2))
+
+    link = Image.alpha_composite(base, apply_mask(top_gloss, mask))
+    link = Image.alpha_composite(link, apply_mask(bottom_shade, mask))
+    link = Image.alpha_composite(link, apply_mask(inner_shadow, mask))
+    link = Image.alpha_composite(link, apply_mask(outer_rim, mask))
+
+    shadow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    sdraw = ImageDraw.Draw(shadow)
+    shadow_box = (box[0] + 6, box[1] + 34, box[2] + 6, box[3] + 34)
+    sdraw.rounded_rectangle(shadow_box, radius=radius, fill=(55, 24, 4, shadow_alpha))
+    inner = (shadow_box[0] + inset, shadow_box[1] + inset, shadow_box[2] - inset, shadow_box[3] - inset)
+    sdraw.rounded_rectangle(inner, radius=max(12, radius - inset), fill=(0, 0, 0, 0))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(24))
+
+    if rotation:
+        resample = Image.Resampling.BICUBIC
+        link = link.rotate(rotation, resample=resample)
+        shadow = shadow.rotate(rotation, resample=resample)
+    return shadow, link
+
+
+def build_symbol(size: int) -> Image.Image:
+    left_box = (172, 372, 472, 624)
+    right_box = (552, 372, 852, 624)
+    left_shadow, left_link = build_link_layer(size, left_box, rotation=0, shadow_alpha=120)
+    right_shadow, right_link = build_link_layer(size, right_box, rotation=0, shadow_alpha=104)
+
+    connector_shadow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    csdraw = ImageDraw.Draw(connector_shadow)
+    csdraw.rounded_rectangle((430, 446, 594, 550), radius=38, fill=(60, 26, 4, 108))
+    connector_shadow = connector_shadow.filter(ImageFilter.GaussianBlur(20))
+
+    connector = vertical_gradient(size, (255, 208, 124, 255), (216, 118, 30, 255))
+    cmask = Image.new("L", (size, size), 0)
+    cmdraw = ImageDraw.Draw(cmask)
+    cmdraw.rounded_rectangle((426, 430, 590, 534), radius=36, fill=255)
+    connector = apply_mask(connector, cmask)
+
+    cgloss = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    cgdraw = ImageDraw.Draw(cgloss)
+    cgdraw.rounded_rectangle((438, 438, 582, 470), radius=16, fill=(255, 246, 210, 72))
+    cgloss = cgloss.filter(ImageFilter.GaussianBlur(8))
+    connector = Image.alpha_composite(connector, apply_mask(cgloss, cmask))
+
+    combined = Image.alpha_composite(left_shadow, right_shadow)
+    combined = Image.alpha_composite(combined, connector_shadow)
+    combined = Image.alpha_composite(combined, left_link)
+    combined = Image.alpha_composite(combined, right_link)
+    combined = Image.alpha_composite(combined, connector)
     return combined
 
 
 def add_surface_effects(base: Image.Image, size: int) -> Image.Image:
-    gloss = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    gdraw = ImageDraw.Draw(gloss)
-    gdraw.rounded_rectangle((84, 74, size - 84, size * 0.42), radius=180, fill=(244, 248, 255, 22))
-    gloss = gloss.filter(ImageFilter.GaussianBlur(26))
-    base = Image.alpha_composite(base, gloss)
-
-    grain = Image.new("L", (size, size), 0)
-    gpix = grain.load()
-    for y in range(size):
-        for x in range(size):
-            gpix[x, y] = 126 + ((x * 17 + y * 11) % 7)
-    grain_rgba = Image.new("RGBA", (size, size), (255, 255, 255, 0))
-    grain_rgba.putalpha(grain.point(lambda p: max(0, min(12, p - 122))))
-    base = Image.alpha_composite(base, grain_rgba)
     return base
 
 

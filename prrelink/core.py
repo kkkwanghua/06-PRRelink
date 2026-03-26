@@ -85,11 +85,21 @@ class OperationReport:
     operation: str
     changed_paths: int
     unchanged_paths: int
+    path_mode: str = "none"
+    selected_source_root: str | None = None
+    selected_target_root: str | None = None
     rewritten_roots: dict[str, int] = field(default_factory=dict)
     unmatched_roots: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     project_version_before: str | None = None
     project_version_after: str | None = None
+
+
+@dataclass
+class RepathCandidate:
+    root: str
+    count: int
+    path_style: str
 
 
 def get_supported_downgrade_targets() -> list[str]:
@@ -139,6 +149,17 @@ def is_path_like(value: str) -> bool:
     return is_mac_path(stripped) or is_unc_path(stripped) or is_drive_path(stripped)
 
 
+def path_style(value: str) -> str:
+    stripped = value.strip()
+    if is_mac_path(stripped):
+        return "mac"
+    if is_unc_path(stripped):
+        return "unc"
+    if is_drive_path(stripped):
+        return "drive"
+    return "unknown"
+
+
 def detect_root(path_value: str) -> str:
     value = path_value.strip()
     mac_match = MAC_ROOT_RE.match(value)
@@ -151,6 +172,136 @@ def detect_root(path_value: str) -> str:
     if drive_match:
         return f"{drive_match.group(1)}\\"
     return value
+
+
+def normalize_path(value: str) -> str:
+    style = path_style(value)
+    if style == "mac":
+        return normalize_mac_root(value)
+    if style in {"unc", "drive"}:
+        return normalize_windows_root(value)
+    return value.strip()
+
+
+def get_path_leaf_name(value: str) -> str:
+    normalized = normalize_path(value)
+    style = path_style(normalized)
+    if style == "mac":
+        parts = [part for part in normalized.split("/") if part]
+        return parts[-1] if parts else ""
+    if style in {"unc", "drive"}:
+        parts = [part for part in normalized.replace("\\", "/").split("/") if part]
+        return parts[-1] if parts else ""
+    parts = [part for part in re.split(r"[\\/]+", value.strip()) if part]
+    return parts[-1] if parts else ""
+
+
+def _split_path_components(value: str) -> tuple[str, str, list[str]]:
+    normalized = normalize_path(value)
+    style = path_style(normalized)
+    if style == "mac":
+        parts = [part for part in normalized.split("/") if part]
+        return style, "/", parts
+    if style == "unc":
+        body = normalized[2:]
+        parts = [part for part in body.split("\\") if part]
+        if len(parts) < 2:
+            return style, normalized, []
+        return style, f"\\\\{parts[0]}\\{parts[1]}", parts[2:]
+    if style == "drive":
+        base = normalized[:3] if len(normalized) >= 3 else normalized
+        remainder = normalized[len(base):].lstrip("\\")
+        parts = [part for part in remainder.split("\\") if part]
+        return style, base, parts
+    return style, normalized, []
+
+
+def _join_path_components(style: str, base: str, parts: list[str]) -> str:
+    if style == "mac":
+        if not parts:
+            return "/"
+        return "/" + "/".join(parts)
+    if style == "unc":
+        if not parts:
+            return normalize_windows_root(base)
+        return normalize_windows_root(base) + "\\" + "\\".join(parts)
+    if style == "drive":
+        root = normalize_windows_root(base)
+        if not parts:
+            return root
+        separator = "" if root.endswith("\\") else "\\"
+        return root + separator + "\\".join(parts)
+    return base
+
+
+def _extract_relative_parts(path_value: str, root_value: str) -> list[str] | None:
+    root_style = path_style(root_value)
+    value_style = path_style(path_value)
+    if root_style == "unknown" or value_style != root_style:
+        return None
+
+    normalized_root = normalize_path(root_value)
+    normalized_value = normalize_path(path_value)
+    if root_style == "mac":
+        if normalized_value == normalized_root:
+            return []
+        boundary = normalized_root + "/"
+        if not normalized_value.startswith(boundary):
+            return None
+        suffix = normalized_value[len(normalized_root):].lstrip("/")
+        return [part for part in suffix.split("/") if part]
+
+    boundary = normalized_root if normalized_root.endswith("\\") else normalized_root + "\\"
+    if normalized_value == normalized_root:
+        return []
+    if not normalized_value.startswith(boundary):
+        return None
+    suffix = normalized_value[len(normalized_root):].lstrip("\\")
+    return [part for part in suffix.split("\\") if part]
+
+
+def _build_target_path(target_root: str, relative_parts: list[str]) -> str:
+    style = path_style(target_root)
+    normalized_target = normalize_path(target_root)
+    if style == "mac":
+        if not relative_parts:
+            return normalized_target
+        return normalized_target + "/" + "/".join(relative_parts)
+    if style in {"unc", "drive"}:
+        if not relative_parts:
+            return normalized_target
+        separator = "" if normalized_target.endswith("\\") else "\\"
+        return normalized_target + separator + "\\".join(relative_parts)
+    raise ValueError(f"Unsupported target root: {target_root}")
+
+
+def discover_repath_candidates(
+    source_path: str | Path,
+    target_project_dir: str | Path,
+) -> list[RepathCandidate]:
+    target_name = get_path_leaf_name(str(target_project_dir))
+    if not target_name:
+        return []
+
+    xml_text = read_prproj_xml(source_path)
+    counter: Counter[str] = Counter()
+    styles: dict[str, str] = {}
+    for value in extract_paths(xml_text):
+        style, base, parts = _split_path_components(value)
+        if style == "unknown" or not parts:
+            continue
+        for index, part in enumerate(parts):
+            if part.casefold() != target_name.casefold():
+                continue
+            candidate = _join_path_components(style, base, parts[: index + 1])
+            normalized_candidate = normalize_path(candidate)
+            counter[normalized_candidate] += 1
+            styles[normalized_candidate] = style
+
+    return [
+        RepathCandidate(root=root, count=count, path_style=styles[root])
+        for root, count in sorted(counter.items(), key=lambda item: (-item[1], item[0]))
+    ]
 
 
 def read_prproj_xml(path: str | Path) -> str:
@@ -396,6 +547,67 @@ def relink_project(
         operation=f"relink:{target_platform}",
         changed_paths=changed,
         unchanged_paths=unchanged,
+        path_mode="preset",
+        rewritten_roots=dict(rewritten),
+        unmatched_roots=dict(unmatched),
+        warnings=warnings,
+        project_version_before=get_project_schema_version(xml_text),
+        project_version_after=get_project_schema_version(updated_xml),
+    )
+
+
+def manual_repath_project(
+    source_path: str | Path,
+    source_root: str,
+    target_root: str,
+    output_path: str | Path | None = None,
+    progress_callback: Callable[[dict], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
+) -> OperationReport:
+    normalized_source_root = normalize_path(source_root)
+    normalized_target_root = normalize_path(target_root)
+    if path_style(normalized_source_root) == "unknown":
+        raise ValueError(f"Unsupported source root: {source_root}")
+    if path_style(normalized_target_root) == "unknown":
+        raise ValueError(f"Unsupported target root: {target_root}")
+
+    xml_text = read_prproj_xml(source_path)
+
+    def transform(value: str) -> tuple[str, str | None, str | None]:
+        relative_parts = _extract_relative_parts(value, normalized_source_root)
+        if relative_parts is None:
+            return value, None, None
+        rebuilt = _build_target_path(normalized_target_root, relative_parts)
+        if rebuilt == value:
+            return value, None, None
+        return rebuilt, f"{normalized_source_root} -> {normalized_target_root}", None
+
+    updated_xml, changed, unchanged, rewritten, unmatched = replace_text_nodes(
+        xml_text,
+        transform,
+        progress_callback=progress_callback,
+        should_cancel=should_cancel,
+        stage_name="relink:manual",
+    )
+    if should_cancel and should_cancel():
+        raise OperationCancelled("Operation stopped by user.")
+
+    final_output = Path(output_path) if output_path else build_output_path(source_path, "ManualRelink")
+    write_prproj_xml(updated_xml, final_output)
+
+    warnings = []
+    if not changed:
+        warnings.append("No path values matched the selected source project root.")
+
+    return OperationReport(
+        source_path=str(source_path),
+        output_path=str(final_output),
+        operation="relink:manual",
+        changed_paths=changed,
+        unchanged_paths=unchanged,
+        path_mode="manual",
+        selected_source_root=normalized_source_root,
+        selected_target_root=normalized_target_root,
         rewritten_roots=dict(rewritten),
         unmatched_roots=dict(unmatched),
         warnings=warnings,
@@ -479,6 +691,7 @@ def downgrade_project(
         operation=f"downgrade:{target_version}",
         changed_paths=changed_paths,
         unchanged_paths=0,
+        path_mode="version",
         warnings=warnings,
         project_version_before=version_before,
         project_version_after=get_project_schema_version(updated_xml),

@@ -8,7 +8,9 @@ from pathlib import Path
 from prrelink.core import (
     analyze_project,
     build_output_path,
+    discover_repath_candidates,
     downgrade_project,
+    manual_repath_project,
     read_prproj_xml,
     relink_project,
 )
@@ -23,6 +25,17 @@ SAMPLE_XML = """<?xml version="1.0" encoding="UTF-8" ?>
     <WindowsPath>\\\\100.16.3.249\\养丰人3号工程盘\\项目\\工程\\test.prproj</WindowsPath>
     <DrivePath>Z:\\项目\\工程\\test.prproj</DrivePath>
     <Other>unchanged</Other>
+  </Project>
+</PremiereData>
+"""
+
+MANUAL_XML = """<?xml version="1.0" encoding="UTF-8" ?>
+<PremiereData Version="3">
+  <Project ObjectID="1" ClassID="62ad66dd-0dcd-42da-a660-6d8fbde94876" Version="39">
+    <FilePath>/Volumes/旧NAS/项目库/超燃青春的合唱/剪辑/主工程.prproj</FilePath>
+    <ActualMediaFilePath>/Volumes/旧NAS/项目库/超燃青春的合唱/素材/A001.mov</ActualMediaFilePath>
+    <OtherProject>/Volumes/旧NAS/项目库/别的项目/素材/B001.mov</OtherProject>
+    <WindowsPath>\\\\old-server\\Projects\\超燃青春的合唱\\剪辑\\主工程.prproj</WindowsPath>
   </Project>
 </PremiereData>
 """
@@ -62,6 +75,12 @@ class CoreTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
+
+    def create_project(self, name: str, xml_text: str) -> Path:
+        path = Path(self.temp_dir.name) / name
+        with gzip.open(path, "wb", compresslevel=9) as fh:
+            fh.write(xml_text.encode("utf-8"))
+        return path
 
     def test_analyze_project_detects_versions_and_roots(self) -> None:
         report = analyze_project(self.project_path, CONFIG)
@@ -123,6 +142,46 @@ class CoreTests(unittest.TestCase):
                     f'<Project ObjectID="1" ClassID="62ad66dd-0dcd-42da-a660-6d8fbde94876" Version="{expected_version}">',
                     xml,
                 )
+
+    def test_discover_repath_candidates_returns_ranked_candidates(self) -> None:
+        project_path = self.create_project("manual.prproj", MANUAL_XML)
+        candidates = discover_repath_candidates(project_path, "/Volumes/新NAS/归档/超燃青春的合唱")
+        self.assertGreaterEqual(len(candidates), 2)
+        self.assertEqual(candidates[0].root, "/Volumes/旧NAS/项目库/超燃青春的合唱")
+        self.assertEqual(candidates[0].count, 2)
+        self.assertEqual(candidates[0].path_style, "mac")
+        self.assertEqual(candidates[1].root, r"\\old-server\Projects\超燃青春的合唱")
+        self.assertEqual(candidates[1].path_style, "unc")
+
+    def test_manual_repath_project_rewrites_only_selected_root(self) -> None:
+        project_path = self.create_project("manual.prproj", MANUAL_XML)
+        output = build_output_path(project_path, "ManualRelink")
+        report = manual_repath_project(
+            project_path,
+            source_root="/Volumes/旧NAS/项目库/超燃青春的合唱",
+            target_root="/Volumes/新NAS/归档/超燃青春的合唱",
+            output_path=output,
+        )
+        xml = read_prproj_xml(output)
+        self.assertEqual(report.changed_paths, 2)
+        self.assertIn("/Volumes/新NAS/归档/超燃青春的合唱/剪辑/主工程.prproj", xml)
+        self.assertIn("/Volumes/新NAS/归档/超燃青春的合唱/素材/A001.mov", xml)
+        self.assertIn("/Volumes/旧NAS/项目库/别的项目/素材/B001.mov", xml)
+        self.assertIn(r"\\old-server\Projects\超燃青春的合唱\剪辑\主工程.prproj", xml)
+
+    def test_manual_repath_project_supports_cross_platform_target(self) -> None:
+        project_path = self.create_project("manual.prproj", MANUAL_XML)
+        output = build_output_path(project_path, "ManualRelink")
+        report = manual_repath_project(
+            project_path,
+            source_root="/Volumes/旧NAS/项目库/超燃青春的合唱",
+            target_root=r"\\new-server\Archive\超燃青春的合唱",
+            output_path=output,
+        )
+        xml = read_prproj_xml(output)
+        self.assertEqual(report.changed_paths, 2)
+        self.assertIn(r"\\new-server\Archive\超燃青春的合唱\剪辑\主工程.prproj", xml)
+        self.assertIn(r"\\new-server\Archive\超燃青春的合唱\素材\A001.mov", xml)
 
 
 if __name__ == "__main__":
