@@ -5,11 +5,21 @@ import os
 import queue
 import tempfile
 import threading
+import time
 import traceback
+from urllib.parse import unquote, urlparse
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
+
+try:
+    from tkinterdnd2 import COPY as DND_COPY
+    from tkinterdnd2 import DND_FILES, TkinterDnD
+except ImportError:
+    DND_COPY = None
+    DND_FILES = None
+    TkinterDnD = None
 
 from .config import load_config, save_config
 from .core import (
@@ -37,6 +47,42 @@ PLATFORM_OPTIONS = {
     "windows": "切换到 Windows",
     "mac": "切换到 macOS",
 }
+
+_DROP_SPLITTER = tk.Tcl()
+
+
+def normalize_dropped_path(raw_path: str) -> str:
+    value = raw_path.strip()
+    if not value:
+        return ""
+    if value.startswith("file://"):
+        parsed = urlparse(value)
+        path = unquote(parsed.path)
+        if parsed.netloc and parsed.netloc != "localhost":
+            path = f"//{parsed.netloc}{path}"
+        if len(path) >= 3 and path[0] == "/" and path[2] == ":":
+            path = path[1:]
+        value = path
+    return value
+
+
+def parse_drop_file_list(raw_data: str) -> tuple[str, ...]:
+    if not raw_data.strip():
+        return ()
+    try:
+        items = _DROP_SPLITTER.splitlist(raw_data)
+    except tk.TclError:
+        items = (raw_data,)
+    normalized = []
+    for item in items:
+        path = normalize_dropped_path(item)
+        if path:
+            normalized.append(path)
+    return tuple(normalized)
+
+
+def filter_prproj_paths(paths: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(path for path in paths if Path(path).suffix.lower() == ".prproj")
 
 
 class MappingEditor(tk.Toplevel):
@@ -189,6 +235,7 @@ class PRRelinkApp(ttk.Frame):
         self.is_running = False
         self.completed_outputs: list[str] = []
         self.completed_count = 0
+        self._last_drop_signature: tuple[str, float] = ("", 0.0)
 
         self.pack(fill="both", expand=True)
         self._build_ui()
@@ -207,6 +254,7 @@ class PRRelinkApp(ttk.Frame):
         scrollbar = ttk.Scrollbar(list_frame, orient="vertical", command=self.file_list.yview)
         scrollbar.pack(side="left", fill="y")
         self.file_list.configure(yscrollcommand=scrollbar.set)
+        self._setup_drop_target()
 
         file_buttons = ttk.Frame(top, padding=(0, 10, 0, 0))
         file_buttons.pack(fill="x")
@@ -216,6 +264,10 @@ class PRRelinkApp(ttk.Frame):
         ttk.Button(file_buttons, text="清空列表", command=self.clear_files).pack(side="left", padx=(8, 0))
         ttk.Button(file_buttons, text="分析首个工程", command=self.run_analysis).pack(side="left", padx=(8, 0))
         ttk.Button(file_buttons, text="设置", command=self.open_settings).pack(side="left", padx=(8, 0))
+        ttk.Label(
+            top,
+            text="可直接将 .prproj 工程拖放到窗口或工程列表中。",
+        ).pack(anchor="w", pady=(8, 0))
 
         ops = ttk.LabelFrame(self, text="执行选项", padding=12)
         ops.pack(fill="x", pady=(12, 0))
@@ -312,6 +364,29 @@ class PRRelinkApp(ttk.Frame):
 
     def clear_log(self) -> None:
         self.output.delete("1.0", "end")
+
+    def _setup_drop_target(self) -> None:
+        if not DND_FILES or not hasattr(self.master, "drop_target_register"):
+            return
+        for widget in (self.master, self, self.file_list):
+            widget.drop_target_register(DND_FILES)
+            widget.dnd_bind("<<Drop>>", self.on_drop_files)
+
+    def on_drop_files(self, event) -> str | None:
+        raw_data = getattr(event, "data", "")
+        now = time.monotonic()
+        if raw_data == self._last_drop_signature[0] and now - self._last_drop_signature[1] < 0.5:
+            return DND_COPY
+        self._last_drop_signature = (raw_data, now)
+        raw_paths = parse_drop_file_list(raw_data)
+        prproj_paths = filter_prproj_paths(raw_paths)
+        ignored = [path for path in raw_paths if path not in prproj_paths]
+        if prproj_paths:
+            self.set_files(prproj_paths, append=True)
+            self.log(f"拖放加入工程: {len(prproj_paths)} 个")
+        if ignored:
+            self.log(f"已忽略非 .prproj 文件: {len(ignored)} 个")
+        return DND_COPY
 
     def refresh_file_list(self) -> None:
         self.file_list.delete(0, "end")
@@ -862,6 +937,9 @@ class PRRelinkApp(ttk.Frame):
 
 
 def main() -> None:
-    root = tk.Tk()
+    if TkinterDnD is not None:
+        root = TkinterDnD.Tk()
+    else:
+        root = tk.Tk()
     app = PRRelinkApp(root)
     app.mainloop()

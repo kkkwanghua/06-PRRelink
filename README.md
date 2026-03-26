@@ -1,10 +1,11 @@
-# PRRelink v1.1.4
+# PRRelink v1.1.5
 
 `PRRelink` 是一个用于 Adobe Premiere `.prproj` 工程文件处理的本地桌面工具。
 
 ## 功能
 
 - 支持批量处理多个 Premiere 工程文件
+- 支持将 `.prproj` 工程直接拖放到窗口中加入处理列表
 - 支持统一的“路径切换”能力，可在一次执行中串联“路径切换 + 修改版本”
 - 支持预设切换：在 macOS 和 Windows 路径之间一键切换
 - 支持手动切换：选择新项目路径后，分析并确认旧项目根，再批量改写工程内路径
@@ -50,5 +51,5 @@ cd /Users/admin/Documents/MRH/CodeBuddyCN/06-PRRelink
 打包完成后会生成：
 
 ```text
-dist/PRRelink-v1.1.4.app
+dist/PRRelink-v1.1.5.app
 ```

@@ -28,6 +28,8 @@ python3 -m PyInstaller \
   --name "$APP_NAME" \
   --osx-bundle-identifier com.kkkwanghua.prrelink \
   --icon "$PROJECT_DIR/assets/PRRelink.icns" \
+  --hidden-import tkinterdnd2 \
+  --add-data "$PROJECT_DIR/tkinterdnd2/tkdnd:tkinterdnd2/tkdnd" \
   main.py
 
 echo "Built app: $PROJECT_DIR/dist/${APP_NAME}.app"
