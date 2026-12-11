@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.4.0 - 2026-12-11
+
+### 修复（P0 / P1）
+- 修复 XML 实体二次转义损坏路径的问题：改用 `html.unescape()` 完整解码 `&quot;`、`&apos;`、`&#39;` 等实体，支持含引号/撇号路径往返转换不损坏
+- 修复 Windows 扩展长路径（`\\?\T:\...`、`\\?\UNC\...`）在手动重链模式被误判为 UNC 导致静默跳过的问题
+- 修复 `convert_path_to_mac()` 在 `mac_root` 为空时损坏路径的问题；Windows 盘符/UNC 路径改为不区分大小写匹配并按最长前缀优先；`is_mac_path()` 扩展支持 `/Users/...` 等常规 POSIX 路径与 Unicode NFC 归一化
+- 修复 GUI `refresh_manual_candidates()` 先覆盖候选列表再读旧选中索引导致 `IndexError` 崩溃的问题；修复清空勾选后点执行被强行重新全选、重复目录名重复计数以及“源=目标仍预览将修改”的问题
+- 修复 GUI 丢弃 `OperationReport` 的变更数、未配置根与警告信息的问题；串联模式改为内存单遍 `process_project()` 流水线（消除中间临时文件与双遍 level 9 gzip 压缩），写入改为原子替换，兼容未压缩 XML `.prproj` 与 UTF-8 BOM
+- 修复 `PROJECT_TAG_RE` 对 `<Project>` 属性顺序敏感及降级提示硬编码 `"Premiere Pro 2020"` 的问题，新增 `PR2023` / `PR2024` 规则与反向降级预警
+- 修复设置页无法真正删除默认映射或清空字段重启后复活的问题（引入 `schema_version: 2` 与「恢复默认」按钮），并修复 `defaults.py` 中 `r"T:\\"` 双反斜杠 Bug
+- 移除 `tkinterdnd2` 及其 69 个跨平台原生二进制依赖，全面改用纯标准库 macOS 原生拖放（`prrelink/drop_target.py`），兼容 Tk 8.6 / Tk 9.0 及 Intel / Apple Silicon，同时支持将文件夹直接拖入手动路径栏
+- 修复 `scripts/build_app.sh` 路径顺序并补齐 ad-hoc 签名；修复 `scripts/package_release.py` 导入路径及漏打文档；改进 `PRRelink.command` 跳过 macOS 系统自带 Tk 8.5
+
+### 新增与优化
+- 手动重链候选分析改为后台异步扫描并覆盖批量全部工程；新增自定义输出目录、「打开输出目录」按钮、列表水平滚动条与单窗口表单式映射编辑器
+- 扩充单元测试覆盖长路径、XML 实体往返、未压缩 `.prproj`/BOM、盘符模式、大小写匹配、空 `mac_root`、取消回调、设置持久化及 GUI 候选刷新回归
+
 ## v1.3.0 - 2026-03-26
 
 - 将手动切换模式重构为双目标路径：分别指定新素材路径和新工程路径，不再依赖内置映射去猜目标服务器

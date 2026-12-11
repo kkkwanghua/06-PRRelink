@@ -1,49 +1,50 @@
 from __future__ import annotations
 
 DEFAULT_CONFIG = {
+    "schema_version": 2,
     "preferred_windows_style": "drive",
     "root_mappings": [
         {
             "name": "养丰人3号工程盘",
             "mac_root": "/Volumes/养丰人3号工程盘",
             "windows_unc_root": r"\\100.16.3.249\养丰人3号工程盘",
-            "windows_drive_root": r"T:\\",
+            "windows_drive_root": "T:\\",
         },
         {
             "name": "养丰人3号素材盘",
             "mac_root": "/Volumes/养丰人3号素材盘",
             "windows_unc_root": r"\\100.16.3.249\养丰人3号素材盘",
-            "windows_drive_root": r"U:\\",
+            "windows_drive_root": "U:\\",
         },
         {
             "name": "养丰人音乐音效",
             "mac_root": "/Volumes/养丰人音乐音效",
             "windows_unc_root": r"\\172.16.177.32\养丰人音乐音效",
-            "windows_drive_root": r"V:\\",
+            "windows_drive_root": "V:\\",
         },
         {
             "name": "yfr工程盘",
             "mac_root": "/Volumes/yfr工程盘",
             "windows_unc_root": r"\\172.16.177.31\yfr工程盘",
-            "windows_drive_root": r"W:\\",
+            "windows_drive_root": "W:\\",
         },
         {
             "name": "yfr素材盘",
             "mac_root": "/Volumes/yfr素材盘",
             "windows_unc_root": r"\\172.16.177.31\yfr素材盘",
-            "windows_drive_root": r"X:\\",
+            "windows_drive_root": "X:\\",
         },
         {
             "name": "养丰人1号工程盘",
             "mac_root": "/Volumes/养丰人1号工程盘",
             "windows_unc_root": r"\\172.16.177.32\养丰人1号工程盘",
-            "windows_drive_root": r"Y:\\",
+            "windows_drive_root": "Y:\\",
         },
         {
             "name": "养丰人1号素材盘",
             "mac_root": "/Volumes/养丰人1号素材盘",
             "windows_unc_root": r"\\172.16.177.32\养丰人1号素材盘",
-            "windows_drive_root": r"Z:\\",
+            "windows_drive_root": "Z:\\",
         },
         {
             "name": "R02",
@@ -97,6 +98,26 @@ DOWNGRADE_RULES = {
             "when present."
         ),
         "project_version": "40",
+        "remove_tag_patterns": [],
+        "text_replacements": [],
+    },
+    "PR2023": {
+        "description": (
+            "Best-effort version rewrite for Premiere Pro 2023. "
+            "This lowers the main project schema gate to the known PR2023 "
+            "project version."
+        ),
+        "project_version": "41",
+        "remove_tag_patterns": [],
+        "text_replacements": [],
+    },
+    "PR2024": {
+        "description": (
+            "Best-effort version rewrite for Premiere Pro 2024. "
+            "This lowers the main project schema gate to the known PR2024 "
+            "project version."
+        ),
+        "project_version": "42",
         "remove_tag_patterns": [],
         "text_replacements": [],
     },

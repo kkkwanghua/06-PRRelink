@@ -6,15 +6,21 @@ import unittest
 from pathlib import Path
 
 from prrelink.core import (
+    OperationCancelled,
     analyze_project,
     build_output_path,
+    convert_path_to_mac,
+    convert_path_to_windows,
     discover_repath_candidates,
     downgrade_project,
     manual_repath_project,
+    process_project,
     RepathCandidate,
     preview_manual_repath_candidates,
     read_prproj_xml,
+    read_prproj_xml_with_meta,
     relink_project,
+    RootMapping,
 )
 
 
@@ -325,6 +331,180 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(previews[0].status, "将修改")
         self.assertEqual(previews[1].target_root, "/Volumes/R02/超燃青春的合唱/01_Data")
         self.assertEqual(previews[1].status, "将修改")
+
+    def test_xml_entities_round_trip_without_double_escaping(self) -> None:
+        xml_in = """<?xml version="1.0" encoding="UTF-8" ?>
+<PremiereData Version="3">
+  <Project ObjectID="1" Version="40">
+    <FilePath>/Volumes/养丰人3号素材盘/R&amp;D/Editor&apos;s &quot;Cut&quot;/A&#39;B.mov</FilePath>
+  </Project>
+</PremiereData>
+"""
+        src = self.create_project("entities.prproj", xml_in)
+        win_out = build_output_path(src, "Win")
+        relink_project(src, target_platform="windows", config=CONFIG, windows_style="unc", output_path=win_out)
+        win_xml = read_prproj_xml(win_out)
+        self.assertIn(r"\\100.16.3.249\养丰人3号素材盘\R&amp;D\Editor's &quot;Cut&quot;\A'B.mov", win_xml)
+        self.assertNotIn("&amp;apos;", win_xml)
+        self.assertNotIn("&amp;quot;", win_xml)
+
+        mac_out = build_output_path(win_out, "Mac")
+        relink_project(win_out, target_platform="mac", config=CONFIG, output_path=mac_out)
+        mac_xml = read_prproj_xml(mac_out)
+        self.assertIn("/Volumes/养丰人3号素材盘/R&amp;D/Editor's &quot;Cut&quot;/A'B.mov", mac_xml)
+        self.assertNotIn("&amp;quot;", mac_xml)
+
+    def test_extended_windows_paths_manual_repath(self) -> None:
+        ext_xml = """<?xml version="1.0" encoding="UTF-8" ?>
+<PremiereData Version="3">
+  <Project ObjectID="1" Version="39">
+    <DriveLong>\\\\?\\T:\\超燃青春的合唱\\01_Data\\A001.mov</DriveLong>
+    <UncLong>\\\\?\\UNC\\100.16.3.249\\养丰人3号素材盘\\超燃青春的合唱\\01_Data\\A002.mov</UncLong>
+  </Project>
+</PremiereData>
+"""
+        src = self.create_project("ext_win.prproj", ext_xml)
+        candidates = discover_repath_candidates(
+            src,
+            media_target_root="/Volumes/R02/超燃青春的合唱/01_Data",
+        )
+        roots = [c.root for c in candidates]
+        self.assertIn(r"T:\超燃青春的合唱\01_Data", roots)
+        self.assertIn(r"\\100.16.3.249\养丰人3号素材盘\超燃青春的合唱\01_Data", roots)
+
+        out = build_output_path(src, "ManualRelink")
+        report = manual_repath_project(
+            src,
+            source_root=roots,
+            media_target_root="/Volumes/R02/超燃青春的合唱/01_Data",
+            output_path=out,
+        )
+        self.assertEqual(report.changed_paths, 2)
+        out_xml = read_prproj_xml(out)
+        self.assertIn("/Volumes/R02/超燃青春的合唱/01_Data/A001.mov", out_xml)
+        self.assertIn("/Volumes/R02/超燃青春的合唱/01_Data/A002.mov", out_xml)
+
+    def test_convert_path_to_mac_empty_mac_root_and_case_and_longest_prefix(self) -> None:
+        mappings = [
+            RootMapping(name="EmptyMac", mac_root="", windows_unc_root=r"\\100.16.3.249\EmptyShare", windows_drive_root="E:\\"),
+            RootMapping(name="Short", mac_root="/Volumes/NAS", windows_unc_root=r"\\100.16.3.249\NAS", windows_drive_root="Z:\\"),
+            RootMapping(name="Specific", mac_root="/Volumes/NAS_Sub", windows_unc_root=r"\\100.16.3.249\NAS\Sub", windows_drive_root="Z:\\Sub"),
+        ]
+        # mac_root 为空绝不能把路径破坏为 /clip.mov
+        val, rw, unm = convert_path_to_mac(r"\\100.16.3.249\EmptyShare\clip.mov", mappings)
+        self.assertEqual(val, r"\\100.16.3.249\EmptyShare\clip.mov")
+        self.assertIsNone(rw)
+        self.assertEqual(unm, r"\\100.16.3.249\EmptyShare")
+
+        # 小写盘符 z:\ 与最长前缀 Z:\Sub 优先匹配
+        val2, _, _ = convert_path_to_mac(r"z:\Sub\Shot01.MOV", mappings)
+        self.assertEqual(val2, "/Volumes/NAS_Sub/Shot01.MOV")
+
+        val3, _, _ = convert_path_to_mac(r"z:\Other\Shot02.MOV", mappings)
+        self.assertEqual(val3, "/Volumes/NAS/Other/Shot02.MOV")
+
+    def test_relink_drive_style_and_users_posix_path(self) -> None:
+        custom_cfg = {
+            "preferred_windows_style": "drive",
+            "root_mappings": [
+                {
+                    "name": "LocalMac",
+                    "mac_root": "/Users/editor/Projects",
+                    "windows_unc_root": "",
+                    "windows_drive_root": "P:\\",
+                }
+            ],
+        }
+        xml_in = """<?xml version="1.0" encoding="UTF-8" ?>
+<PremiereData Version="3">
+  <Project ObjectID="1" Version="40">
+    <FilePath>/Users/editor/Projects/Show/01_Data/A001.mov</FilePath>
+  </Project>
+</PremiereData>
+"""
+        src = self.create_project("local_mac.prproj", xml_in)
+        out = build_output_path(src, "Win")
+        report = relink_project(src, target_platform="windows", config=custom_cfg, windows_style="drive", output_path=out)
+        self.assertEqual(report.changed_paths, 1)
+        self.assertIn(r"P:\Show\01_Data\A001.mov", read_prproj_xml(out))
+
+    def test_plain_xml_with_utf8_bom_preserved(self) -> None:
+        plain_path = Path(self.temp_dir.name) / "plain_bom.prproj"
+        plain_path.write_bytes(b"\xef\xbb\xbf" + SAMPLE_XML.encode("utf-8"))
+
+        analysis = analyze_project(plain_path, CONFIG)
+        self.assertFalse(analysis.gzip_valid)
+        self.assertTrue(analysis.xml_valid)
+        self.assertEqual(analysis.project_schema_version, "39")
+
+        out = build_output_path(plain_path, "Win")
+        report = relink_project(plain_path, target_platform="windows", config=CONFIG, windows_style="drive", output_path=out)
+        self.assertEqual(report.changed_paths, 3)
+        xml_out, is_gzip = read_prproj_xml_with_meta(out)
+        self.assertFalse(is_gzip)
+        self.assertIn(r"Z:\项目\工程\test.prproj", xml_out)
+
+    def test_downgrade_reordered_attributes_dynamic_warning_and_new_targets(self) -> None:
+        reordered_xml = """<?xml version="1.0" encoding="UTF-8" ?>
+<PremiereData Version="3">
+  <Project Version="42" ClassID="62ad66dd-0dcd-42da-a660-6d8fbde94876" ObjectID="1">
+    <Other>ok</Other>
+  </Project>
+</PremiereData>
+"""
+        src = self.create_project("reordered.prproj", reordered_xml)
+        out = build_output_path(src, "PR2023")
+        report = downgrade_project(src, "PR2023", output_path=out)
+        self.assertEqual(report.project_version_before, "42")
+        self.assertEqual(report.project_version_after, "41")
+        self.assertIn('Version="41"', read_prproj_xml(out))
+        self.assertTrue(any("PR2023" in w for w in report.warnings))
+        self.assertFalse(any("Premiere Pro 2020" in w for w in report.warnings))
+
+    def test_discover_candidates_no_double_count_and_same_target_preview(self) -> None:
+        dup_xml = """<?xml version="1.0" encoding="UTF-8" ?>
+<PremiereData Version="3">
+  <Project ObjectID="1" Version="39">
+    <FilePath>/Volumes/NAS/Demo/Demo/01_Data/A001.mov</FilePath>
+  </Project>
+</PremiereData>
+"""
+        src = self.create_project("dup.prproj", dup_xml)
+        cands = discover_repath_candidates(src, media_target_root="/Volumes/NAS/Demo/Demo/01_Data")
+        self.assertEqual(len(cands), 1)
+        self.assertEqual(cands[0].count, 1)
+
+        previews = preview_manual_repath_candidates(cands, "/Volumes/NAS/Demo/Demo/01_Data", None)
+        self.assertEqual(previews[0].status, "保持不变")
+        self.assertFalse(previews[0].safe_to_apply)
+
+    def test_process_project_chained_in_memory_and_cancel(self) -> None:
+        out_dir = Path(self.temp_dir.name) / "out"
+        out_path, reports = process_project(
+            self.project_path,
+            path_mode="preset",
+            platform_target="windows",
+            version_target="PR2020",
+            config=CONFIG,
+            windows_style="unc",
+            output_dir=out_dir,
+        )
+        self.assertEqual(out_path.parent, out_dir)
+        self.assertEqual(len(reports), 2)
+        self.assertEqual(reports[0].changed_paths, 3)
+        self.assertEqual(reports[1].project_version_after, "38")
+        xml = read_prproj_xml(out_path)
+        self.assertIn(r"\\100.16.3.249\养丰人3号素材盘\项目\素材\A001.mov", xml)
+        self.assertIn('Version="38"', xml)
+
+        with self.assertRaises(OperationCancelled):
+            process_project(
+                self.project_path,
+                path_mode="preset",
+                platform_target="windows",
+                config=CONFIG,
+                should_cancel=lambda: True,
+            )
 
 
 if __name__ == "__main__":

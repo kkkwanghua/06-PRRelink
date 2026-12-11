@@ -3,14 +3,20 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-VERSION="$(python3 - <<'PY'
+cd "$PROJECT_DIR"
+
+PY="${PRRELINK_PYTHON:-python3}"
+if ! "$PY" -c "import PyInstaller" >/dev/null 2>&1; then
+  echo "错误：当前 Python ($PY) 未安装 PyInstaller，请先运行 $PY -m pip install pyinstaller" >&2
+  exit 1
+fi
+
+VERSION="$("$PY" - <<'PY'
 from prrelink.version import __version__
 print(__version__)
 PY
 )"
 APP_NAME="PRRelink-v${VERSION}"
-
-cd "$PROJECT_DIR"
 
 /bin/rm -rf build PRRelink.spec "${APP_NAME}.spec"
 if [ -d dist ]; then
@@ -19,17 +25,23 @@ else
   mkdir -p dist
 fi
 
-python3 "$SCRIPT_DIR/generate_icon_assets.py"
+if [ ! -f "$PROJECT_DIR/assets/PRRelink.icns" ]; then
+  "$PY" "$SCRIPT_DIR/generate_icon_assets.py"
+fi
 
-python3 -m PyInstaller \
+"$PY" -m PyInstaller \
   --noconfirm \
   --clean \
   --windowed \
   --name "$APP_NAME" \
   --osx-bundle-identifier com.kkkwanghua.prrelink \
   --icon "$PROJECT_DIR/assets/PRRelink.icns" \
-  --hidden-import tkinterdnd2 \
-  --add-data "$PROJECT_DIR/tkinterdnd2/tkdnd:tkinterdnd2/tkdnd" \
   main.py
 
-echo "Built app: $PROJECT_DIR/dist/${APP_NAME}.app"
+APP_BUNDLE="$PROJECT_DIR/dist/${APP_NAME}.app"
+if [ -d "$APP_BUNDLE" ]; then
+  xattr -cr "$APP_BUNDLE" 2>/dev/null || true
+  codesign --force --deep --sign - "$APP_BUNDLE"
+fi
+
+echo "Built app: $APP_BUNDLE"

@@ -1,55 +1,52 @@
-# PRRelink v1.3.0
+# PRRelink v1.4.0
 
 `PRRelink` 是一个用于 Adobe Premiere `.prproj` 工程文件处理的本地桌面工具。
 
 ## 功能
 
-- 支持批量处理多个 Premiere 工程文件
-- 支持将 `.prproj` 工程直接拖放到窗口中加入处理列表
-- 支持统一的“路径切换”能力，可在一次执行中串联“路径切换 + 修改版本”
-- 支持预设切换：在 macOS 和 Windows 路径之间一键切换
-- 支持手动切换：分别指定新素材路径和新工程路径后，以“修改前 / 修改后”路径对照方式确认候选
-- 支持将工程版本修改为 `PR2019`、`PR2020`、`PR2021`、`PR2022`
-- 默认输出新工程文件，不直接覆盖原文件
+- 支持批量处理多个 Premiere 工程文件（单文件出错不影响整批）
+- 支持 macOS 原生拖放（纯标准库，零外部二进制依赖）：可直接将多个 `.prproj` 工程拖入列表，或将文件夹拖入手动路径栏
+- 支持统一的“路径切换”能力，可在一次执行中**内存单遍**串联“路径切换 + 修改版本”并原子落盘
+- 支持预设切换：在 macOS（含 `/Volumes/...` 与本地 POSIX 路径）和 Windows（盘符 / UNC / `\\?\` 扩展长路径，不区分大小写）之间一键切换，自动按最长前缀匹配
+- 支持手动切换：分别指定新素材路径和新工程路径后，后台异步分析全部待处理工程内的 `01_Data` 和 `02_剪辑目录` 路径对照，并支持多选执行
+- 支持将工程版本修改为 `PR2019`、`PR2020`、`PR2021`、`PR2022`、`PR2023`、`PR2024`
+- 自动兼容 gzip 压缩与未压缩纯 XML `.prproj` 及 UTF-8 BOM；正确解码/转义 XML 特殊字符实体（`&amp;` / `&quot;` / `&apos;` / `&#39;`）
+- 默认输出新工程文件不覆盖原文件，也支持自定义输出目录与一键打开输出目录
 
 ## 说明
 
 - `PR2020` 等“修改版本”功能本质上是版本门槛改写，不是严格意义上的无损降级
-- 图形界面支持同一批文件同时执行“路径切换 + 修改版本”
-- 手动切换模式会根据你填写的新素材路径 / 新工程路径，分析工程内的 `01_Data` 和 `02_剪辑目录` 旧路径候选，并支持多选后一起执行
-- 执行过程中，“执行”按钮会切换成“停止”；点击后会停止剩余队列，并尽量中断当前步骤
-- 某些工程在 Premiere Pro 2020 中首次打开时，可能会出现一次“需要修复”或“看起来已损坏”的提示
-- 如果 Premiere 可以继续打开并在保存后恢复正常，这属于当前实现方式下的预期现象
+- 执行日志会完整展示每个工程的路径改写数、未配置根路径、schema 版本变化与所有警告
+- 执行过程中，“执行”按钮会切换成“停止”，点击后会停止剩余队列并中断当前步骤
 
 ## 运行
 
+在项目根目录下执行：
+
 ```bash
-cd /Users/admin/Documents/MRH/CodeBuddyCN/06-PRRelink
 python3 main.py
 ```
 
-也可以直接双击启动：
+在 macOS 下可直接双击启动脚本（自动避开系统自带的旧版 Tk 8.5）：
 
 ```bash
-/Users/admin/Documents/MRH/CodeBuddyCN/06-PRRelink/PRRelink.command
+./PRRelink.command
 ```
 
 ## 测试
 
 ```bash
-cd /Users/admin/Documents/MRH/CodeBuddyCN/06-PRRelink
 python3 -m unittest discover -s tests -v
 ```
 
 ## 打包 App
 
 ```bash
-cd /Users/admin/Documents/MRH/CodeBuddyCN/06-PRRelink
 ./scripts/build_app.sh
 ```
 
-打包完成后会生成：
+打包完成后会生成（已自动执行 ad-hoc 签名）：
 
 ```text
-dist/PRRelink-v1.3.0.app
+dist/PRRelink-v1.4.0.app
 ```

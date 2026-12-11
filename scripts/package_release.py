@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import shutil
+import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from prrelink.version import __version__
 
-
-ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 STAGING = DIST / f"PRRelink-v{__version__}"
 
@@ -22,11 +25,14 @@ def main() -> None:
         "README.md",
         "CHANGELOG.md",
         "prrelink",
+        "docs",
         "tests",
     ]
 
     for relative in files_to_copy:
         source = ROOT / relative
+        if not source.exists():
+            continue
         destination = STAGING / relative
         if source.is_dir():
             shutil.copytree(
