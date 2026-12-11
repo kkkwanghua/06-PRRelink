@@ -50,3 +50,27 @@ python3 -m unittest discover -s tests -v
 ```text
 dist/PRRelink-v1.4.0.app
 ```
+
+## 版本记录
+
+完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+- **v1.4.0**：
+  - 修复 XML 实体二次转义损坏含引号/撇号路径的问题（改用 `html.unescape()`，支持往返转换不损坏）。
+  - 修复 Windows 扩展长路径（`\\?\T:\...`、`\\?\UNC\...`）在手动重链模式下被误判为 UNC 静默跳过的问题。
+  - 修复 `convert_path_to_mac()` 在 `mac_root` 为空时写坏路径、Windows 盘符/UNC 大小写敏感、短前缀遮蔽长前缀以及 `/Users/...` 路径不支持的问题。
+  - 修复 GUI `refresh_manual_candidates()` 先覆盖候选列表再读旧索引导致的 `IndexError` 崩溃、清空勾选被强制重选、嵌套同名目录重复计数与相同路径误报「将修改」。
+  - 修复 GUI 丢弃 `OperationReport` 变更统计与警告的问题；串联模式改为内存单遍流水线并原子写出，兼容未压缩 XML `.prproj` 与 UTF-8 BOM。
+  - 修复 `<Project>` 属性顺序敏感与降级提示写死 `Premiere Pro 2020` 的问题，新增 `PR2023` / `PR2024` 降级规则。
+  - 修复设置页无法真正删除默认映射及 `defaults.py` 双反斜杠 `r"T:\\"` Bug，新增「恢复默认」与单窗口表单编辑、自定义输出目录、「打开输出目录」与水平滚动条。
+  - 移除 `tkinterdnd2`（69 个跨平台二进制文件），全面改用纯标准库 macOS 原生拖放（兼容 Tk 8.6 / Tk 9.0 及 Intel / Apple Silicon，支持多 `.prproj` 拖入列表与文件夹拖入手动路径栏）。
+  - 修复 `scripts/build_app.sh`、`scripts/package_release.py`、`PRRelink.command`（跳过 macOS 系统 Tk 8.5），单元测试扩充至 31 项。
+- **v1.3.0**：手动切换重构为双目标路径（新素材路径 + 新工程路径），仅处理 `01_Data` 和 `02_剪辑目录` 两类路径。
+- **v1.2.1**：手动切换收敛为仅改写 `01_Data`，新增中文 HTML/PDF 使用教程。
+- **v1.2.0**：手动切换候选升级为“修改前 / 修改后”左右对照表并新增预览逻辑。
+- **v1.1.6**：修正多旧项目根路由，支持识别 `\\?\UNC\...`、`\\?\T:\...` 前缀。
+- **v1.1.5**：新增拖放导入 `.prproj`。
+- **v1.1.4**：改进本地配置与默认映射合并逻辑。
+- **v1.1.3**：扩充内置默认 NAS 映射与 Windows 盘符默认值。
+- **v1.1.0**：将“平台切换”收敛为统一的“路径切换”模式，新增“手动切换”。
+- **v1.0.0**：首个版本发布，支持批量 `.prproj` 路径切换与 `PR2019`–`PR2022` 版本改写。
